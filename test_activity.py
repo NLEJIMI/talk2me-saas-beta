@@ -51,7 +51,7 @@ class ActivityTests(unittest.TestCase):
  def oauth(self,p,token):
   status,v,_=self.call(self.p('identity/oauth/'+p),{},token);self.assertEqual(status,200);q=parse_qs(urlsplit(v['url']).query);return '/oauth/'+p+'/callback?'+urlencode({'state':q['state'][0],'code':'fake-code'})
  def test_01_migration_isolation(self):
-  self.assertEqual(self.call('/health')[1]['build'],'2.2.0-activity');self.assertEqual(self.call(self.p('live'),token=self.at)[1]['token'],self.obs);self.assertEqual(self.call(self.p('rewards')+'?month='+self.month,token=self.mt)[1][0]['reward'],'Badge');self.assertEqual(self.call(self.p('xp/rules'),token=self.mt)[1][0]['cap'],100);self.assertEqual(self.call(self.p('xp/sources'),token=self.mt)[0],403);self.assertEqual(self.call(self.p('xp/analytics')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/leaderboard')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/award'),{'points':99999},self.mt)[0],404)
+  self.assertEqual(self.call('/health')[1]['build'],'2.2.1-oauth');self.assertEqual(self.call(self.p('live'),token=self.at)[1]['token'],self.obs);self.assertEqual(self.call(self.p('rewards')+'?month='+self.month,token=self.mt)[1][0]['reward'],'Badge');self.assertEqual(self.call(self.p('xp/rules'),token=self.mt)[1][0]['cap'],100);self.assertEqual(self.call(self.p('xp/sources'),token=self.mt)[0],403);self.assertEqual(self.call(self.p('xp/analytics')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/leaderboard')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/award'),{'points':99999},self.mt)[0],404)
  def test_02_member_oauth(self):
   for p in ('kick','discord','twitch'):
    cb=self.oauth(p,self.mt);self.assertIn('session+mismatch',self.call(cb,token=self.ct)[2]);self.assertIn('Authorization+received',self.call(cb,token=self.mt)[2]);self.assertIn('expired',self.call(cb,token=self.mt)[2]);self.assertIn('already+linked',self.call(self.oauth(p,self.ct),token=self.ct)[2])
@@ -88,4 +88,10 @@ class ActivityTests(unittest.TestCase):
   # Removing membership immediately stops awarding and listing the member.
   self.db.remove(self.a['id'],self.ca,self.m['id']);self.assertEqual(self.db.award('kick','201','112','removed',now()),0);self.assertEqual(self.db.leaderboard(self.a['id'],self.ca,self.month)['top'],[])
 
+ def test_02b_member_callback_recovery(self):
+  cb=self.oauth('kick',self.mt);q=parse_qs(urlsplit(cb).query);payload={'provider':'kick','state':q['state'][0],'code':q['code'][0]}
+  self.assertEqual(self.call(cb)[0],200)
+  self.assertEqual(self.call('/api/oauth/complete',payload)[0],401)
+  self.assertIn('session+mismatch',self.call('/api/oauth/complete',payload,self.ct)[1]['location'])
+  self.assertIn('Authorization+received',self.call('/api/oauth/complete',payload,self.mt)[1]['location'])
 if __name__=='__main__':unittest.main()

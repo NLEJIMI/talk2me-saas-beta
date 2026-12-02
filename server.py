@@ -9,6 +9,14 @@ from studio import StudioPlatform
 from activity import ActivityPlatform
 
 HERE=Path(__file__).parent
+CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/">TALK<span>2</span>ME</a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
+CALLBACK_JS=b'''"use strict";
+const params=new URLSearchParams(location.search), provider=location.pathname.split("/")[2];
+const payload={provider,state:params.get("state")||"",code:params.get("code")||"",cancelled:params.has("error")};
+history.replaceState(null,"",location.pathname);
+const status=document.getElementById("status"),button=document.getElementById("continue");
+button.onclick=async()=>{button.disabled=true;status.textContent="Checking the original TALK2ME session...";try{const r=await fetch("/api/oauth/complete",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),cache:"no-store"});const v=await r.json();if(!r.ok)throw Error(r.status===401?"Your original TALK2ME session is unavailable. Return, sign in and start Connect again in this browser.":v.error||"Authorization failed. Start Connect again.");if(typeof v.location!=="string"||!v.location.startsWith("/?"))throw Error("Unexpected response");location.replace(v.location);}catch(e){status.textContent=e.message;}};
+''' 
 class App(ThreadingHTTPServer):
     daemon_threads=True
     def __init__(self,addr,db,origin,signup_code,secure=True):
@@ -34,6 +42,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(raw)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         if cookie is not None:self.send_header('Set-Cookie',self.cookie(cookie))
         self.end_headers();self.wfile.write(raw)
+    def complete_oauth(self,aid,provider,state,code,cancelled=False):
+        db=self.server.platform
+        if provider not in ('kick','discord','twitch') or not isinstance(state,str) or not isinstance(code,str):raise Problem(400,'Invalid authorization response')
+        member=state.startswith('m_') and isinstance(db,ActivityPlatform)
+        tab='activity' if member else 'connections'
+        try:
+            if cancelled:raise Problem(400,'Authorization cancelled')
+            finish=db.member_oauth_finish if member else db.oauth_finish
+            tid=finish(aid,self.token(),provider,state,code,self.server.origin)
+            return '/?'+urlencode({'community':tid,'tab':tab,'notice':'Authorization received'})
+        except Problem as e:return '/?'+urlencode({'tab':tab,'notice':str(e)})
     def do_GET(self):self.handle_route(False)
     def do_POST(self):self.handle_route(True)
     def handle_route(self,post):
@@ -69,17 +88,19 @@ class Handler(BaseHTTPRequestHandler):
                 token=path.split('/')[-1];db.overlay(token);return self.output(200,(HERE/'overlay.html').read_bytes(),'text/html; charset=utf-8')
             if not post and path.startswith('/public/overlay/'):
                 return self.output(200,db.overlay(path.split('/')[-1]))
+            if not post and path=='/oauth/continue.js':return self.output(200,CALLBACK_JS,'text/javascript; charset=utf-8')
             if not post and path in ('/oauth/kick/callback','/oauth/discord/callback','/oauth/twitch/callback'):
-                a=db.account(self.token());q=parse_qs(urlsplit(self.path).query);provider=path.split('/')[2]
-                try:
-                    if q.get('error'):raise Problem(400,'Authorization cancelled')
-                    state=q.get('state',[''])[0];member=state.startswith('m_') and isinstance(db,ActivityPlatform);finish=db.member_oauth_finish if member else db.oauth_finish;tid=finish(a['id'],self.token(),provider,state,q.get('code',[''])[0],self.server.origin);location='/?'+urlencode({'community':tid,'tab':'activity' if member else 'connections','notice':'Authorization received'})
-                except Problem as e:location='/?'+urlencode({'tab':'connections','notice':str(e)})
+                q=parse_qs(urlsplit(self.path).query);provider=path.split('/')[2]
+                try:a=db.account(self.token())
+                except Problem as e:
+                    if e.status!=401:raise
+                    return self.output(200,CALLBACK_HTML,'text/html; charset=utf-8')
+                location=self.complete_oauth(a['id'],provider,q.get('state',[''])[0],q.get('code',[''])[0],bool(q.get('error')))
                 self.send_response(303);self.send_header('Location',location);self.send_header('Cache-Control','no-store');self.send_header('Referrer-Policy','no-referrer');self.end_headers();return
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.2.0-activity'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.2.1-oauth'})
             if post and path in ('/api/register','/api/login'):
                 self.server.rate(('auth',self.client_address[0]),30)
                 if path.endswith('register'):
@@ -91,6 +112,9 @@ class Handler(BaseHTTPRequestHandler):
             if post and path=='/api/logout':db.logout(self.token());return self.output(200,{'ok':True},cookie='')
             if not path.startswith('/api/'):raise Problem(404,'Not found')
             a=db.account(self.token());aid=a['id'];self.server.rate(('account',aid),180)
+            if post and path=='/api/oauth/complete':
+                self.server.rate(('provider',aid),20)
+                return self.output(200,{'location':self.complete_oauth(aid,data.get('provider'),data.get('state'),data.get('code'),data.get('cancelled') is True)})
             if not post and path=='/api/me':return self.output(200,a)
             if path=='/api/communities':return self.output(200,db.create(aid,data.get('name'),data.get('slug')) if post else db.list_communities(aid))
             if post and path=='/api/join':return self.output(200,db.join(aid,data.get('code')))
@@ -112,7 +136,11 @@ class Handler(BaseHTTPRequestHandler):
                 if action=='rewards':return self.output(200,db.rewards(aid,tid,data.get('month') if post else query.get('month',[''])[0],data if post else None))
                 if not post and action=='overview':return self.output(200,db.overview(aid,tid))
                 if action=='live':return self.output(200,db.live(aid,tid,data if post else None))
-                if not post and action=='connections':return self.output(200,db.connections(aid,tid,self.token()))
+                if not post and action=='connections':
+                    result=db.connections(aid,tid,self.token())
+                    for p in result['providers']:
+                        if p['provider'] in ('kick','discord','twitch'):p['redirect_uri']=self.server.origin+'/oauth/'+p['provider']+'/callback'
+                    return self.output(200,result)
                 if post and action.startswith('oauth/'):
                     self.server.rate(('provider',aid),20);return self.output(200,db.oauth_start(aid,tid,self.token(),action.split('/')[1],self.server.origin))
                 if post and action=='discord/select':return self.output(200,db.discord_select(aid,tid,self.token(),data.get('guild')))
@@ -140,6 +168,6 @@ def main():
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
     db=ActivityPlatform(root/'talk2me-beta.sqlite3');db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.2.0 listening on port {port}',flush=True)
+    print(f'TALK2ME 2.2.1 listening on port {port}',flush=True)
     App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
 if __name__=='__main__':main()

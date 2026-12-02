@@ -39,7 +39,7 @@ class StudioTests(unittest.TestCase):
  def p(self,tid,action=''):return '/api/communities/'+tid+('/'+action if action else '')
  def test_01_migration(self):
   self.assertEqual(self.call('/api/me',token=self.at)[1]['name'],'Owner');v=self.call(self.p(self.ca),token=self.mt)[1];self.assertEqual((v['color'],v['description'],v['role']),('#42AA11','Original description','member'));self.assertEqual(len(self.call('/api/communities',token=self.mt)[1]),1)
-  self.assertEqual(self.call('/health')[1]['build'],'2.2.0-activity')
+  self.assertEqual(self.call('/health')[1]['build'],'2.2.1-oauth')
  def test_02_brand_image_rewards(self):
   p=self.p(self.ca,'brand');data={'name':'Floto v2','tagline':'Hello','description':'Private brand','color':'#0099ff'}
   self.assertEqual(self.call(p,data,self.mt)[0],403);self.assertEqual(self.call(p,data,self.bt)[0],404);self.assertEqual(self.call(p,data,self.at)[0],200)
@@ -91,4 +91,14 @@ class StudioTests(unittest.TestCase):
    self.assertEqual(next(x for x in self.call(self.p(self.ca,'connections'),token=self.at)[1]['providers'] if x['provider']=='telegram')['label'],'Telegram test')
    self.assertEqual(self.call('/ui.js?v=212')[0],200)
   finally:self.db.request=original
+ def test_08_oauth_missing_cookie_and_recovery(self):
+  # A cross-site callback without a cookie must not consume the pending state.
+  cb=self.oauth(self.ca,self.at,'kick');q=parse_qs(urlsplit(cb).query);payload={'provider':'kick','state':q['state'][0],'code':q['code'][0]}
+  status,html,_=self.call(cb);self.assertEqual(status,200);self.assertIn(b'Continue authorization',html);self.assertNotIn(payload['code'].encode(),html);self.assertNotIn(payload['state'].encode(),html)
+  self.assertEqual(self.call('/oauth/continue.js')[0],200)
+  self.assertEqual(self.call('/api/oauth/complete',payload)[0],401)
+  self.assertIn('session+mismatch',self.call('/api/oauth/complete',payload,self.bt)[1]['location'])
+  self.assertIn('Authorization+received',self.call('/api/oauth/complete',payload,self.at)[1]['location'])
+  self.assertIn('expired',self.call('/api/oauth/complete',payload,self.at)[1]['location'])
+  v=self.call(self.p(self.ca,'connections'),token=self.at)[1];self.assertEqual(next(p['redirect_uri'] for p in v['providers'] if p['provider']=='discord'),'http://127.0.0.1/oauth/discord/callback')
 if __name__=='__main__':unittest.main(verbosity=2)

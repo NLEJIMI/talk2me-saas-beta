@@ -1,0 +1,29 @@
+TALK2ME V2.2.1 local test results
+test_01_migration (test_studio.StudioTests.test_01_migration) ... ok
+test_02_brand_image_rewards (test_studio.StudioTests.test_02_brand_image_rewards) ... ok
+test_03_live_overlay (test_studio.StudioTests.test_03_live_overlay) ... ok
+test_04_connections (test_studio.StudioTests.test_04_connections) ... ok
+test_05_persistence (test_studio.StudioTests.test_05_persistence) ... ok
+test_06_twitch (test_studio.StudioTests.test_06_twitch) ... ok
+test_07_telegram_diagnostics (test_studio.StudioTests.test_07_telegram_diagnostics) ... ok
+test_08_oauth_missing_cookie_and_recovery (test_studio.StudioTests.test_08_oauth_missing_cookie_and_recovery) ... ok
+test_01_migration_isolation (test_activity.ActivityTests.test_01_migration_isolation) ... ok
+test_02_member_oauth (test_activity.ActivityTests.test_02_member_oauth) ... ok
+test_02b_member_callback_recovery (test_activity.ActivityTests.test_02b_member_callback_recovery) ... ok
+test_03_enable_and_tg_guard (test_activity.ActivityTests.test_03_enable_and_tg_guard) ... ok
+test_04_telegram_private_link (test_activity.ActivityTests.test_04_telegram_private_link) ... ok
+test_05_rules_award_cap_and_replay (test_activity.ActivityTests.test_05_rules_award_cap_and_replay) ... ok
+test_06_signed_telegram_kick_twitch (test_activity.ActivityTests.test_06_signed_telegram_kick_twitch) ... ok
+test_07_pause_reopen_month (test_activity.ActivityTests.test_07_pause_reopen_month) ... ok
+test_http_isolation (test_foundation.FoundationTests.test_http_isolation) ... ok
+test_no_plaintext_secrets (test_foundation.FoundationTests.test_no_plaintext_secrets) ... ok
+test_registration_gate (test_foundation.FoundationTests.test_registration_gate) ... ok
+
+----------------------------------------------------------------------
+Ran 19 tests in 4.344s
+
+OK
+
+node --check ui.js: PASS
+node --check OAuth continuation script: PASS
+External providers mocked; no production browser test.
