@@ -52,7 +52,7 @@ class Handler(BaseHTTPRequestHandler):
                 token=path.split('/')[-1];db.overlay(token);return self.output(200,(HERE/'overlay.html').read_bytes(),'text/html; charset=utf-8')
             if not post and path.startswith('/public/overlay/'):
                 return self.output(200,db.overlay(path.split('/')[-1]))
-            if not post and path in ('/oauth/kick/callback','/oauth/discord/callback'):
+            if not post and path in ('/oauth/kick/callback','/oauth/discord/callback','/oauth/twitch/callback'):
                 a=db.account(self.token());q=parse_qs(urlsplit(self.path).query);provider=path.split('/')[2]
                 try:
                     if q.get('error'):raise Problem(400,'Authorization cancelled')
@@ -62,7 +62,7 @@ class Handler(BaseHTTPRequestHandler):
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.1.0-studio'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.1.1-studio'})
             if post and path in ('/api/register','/api/login'):
                 self.server.rate(('auth',self.client_address[0]),30)
                 if path.endswith('register'):
@@ -114,6 +114,6 @@ def main():
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
     db=StudioPlatform(root/'talk2me-beta.sqlite3');port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.1.0 listening on port {port}',flush=True)
+    print(f'TALK2ME 2.1.1 listening on port {port}',flush=True)
     App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
 if __name__=='__main__':main()

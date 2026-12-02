@@ -6,12 +6,12 @@ test_02_brand_image_rewards (test_studio.StudioTests.test_02_brand_image_rewards
 test_03_live_overlay (test_studio.StudioTests.test_03_live_overlay) ... ok
 test_04_connections (test_studio.StudioTests.test_04_connections) ... ok
 test_05_persistence (test_studio.StudioTests.test_05_persistence) ... ok
+test_06_twitch (test_studio.StudioTests.test_06_twitch) ... ok
 
 ----------------------------------------------------------------------
-Ran 8 tests in 2.978s
+Ran 9 tests in 2.808s
 
 OK
-ui.js syntax OK
-overlay.js syntax OK
-Python compile OK
-External provider APIs mocked. Chromium local navigation blocked by administrator; browser end-to-end not completed. Railway deployment not tested.
+
+JS syntax and Python compilation OK.
+All provider API calls mocked; no live Twitch OAuth or Railway/browser test.

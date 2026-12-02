@@ -14,11 +14,15 @@ class StudioTests(unittest.TestCase):
   # Seed with exact original V2.0 data layer before migration.
   old=Platform(cls.path);cls.at,cls.a=old.register('owner@example.com','Owner','test-password-123','creator');cls.bt,cls.b=old.register('other@example.com','Other','test-password-123','creator');cls.mt,cls.m=old.register('member@example.com','Member','test-password-123','member')
   cls.ca=old.create(cls.a['id'],'Floto','floto')['id'];cls.cb=old.create(cls.b['id'],'Other club','other-club')['id'];old.settings(cls.a['id'],cls.ca,'Original description','#42AA11');old.join(cls.m['id'],old.invite(cls.a['id'],cls.ca)['code'])
-  cls.config={'STUDIO_ENCRYPTION_KEY':Fernet.generate_key().decode(),'KICK_CLIENT_ID':'kid','KICK_CLIENT_SECRET':'ksecret','DISCORD_CLIENT_ID':'did','DISCORD_CLIENT_SECRET':'dsecret'}
+  cls.config={'STUDIO_ENCRYPTION_KEY':Fernet.generate_key().decode(),'KICK_CLIENT_ID':'kid','KICK_CLIENT_SECRET':'ksecret','DISCORD_CLIENT_ID':'did','DISCORD_CLIENT_SECRET':'dsecret','TWITCH_CLIENT_ID':'tid','TWITCH_CLIENT_SECRET':'tsecret'}
   cls.calls=[]
-  def fake(url,form=None,bearer=None):
+  def fake(url,form=None,bearer=None,client_id=None):
    cls.calls.append((url,form,bearer))
    if 'oauth/token' in url or '/oauth2/token' in url:return {'access_token':'mock-access','refresh_token':'mock-refresh','expires_in':3600}
+   if url=='https://id.twitch.tv/oauth2/validate':return {'client_id':'tid','user_id':'456','login':'floto_live','scopes':[],'expires_in':3600}
+   if url=='https://api.twitch.tv/helix/users':
+    assert client_id=='tid' and bearer=='mock-access'
+    return {'data':[{'id':'456','login':'floto_live','display_name':'Floto Live'}]}
    if url.endswith('/channels'):return {'data':[{'broadcaster_user_id':123,'slug':'floto'}]}
    if url.endswith('/guilds'):return [{'id':'101','name':'Allowed','permissions':'32'},{'id':'102','name':'Denied','permissions':'0'},{'id':'103','name':'Owner','owner':True,'permissions':'0'}]
    if url.endswith('/getMe'):return {'ok':True,'result':{'id':400,'is_bot':True}}
@@ -35,7 +39,7 @@ class StudioTests(unittest.TestCase):
  def p(self,tid,action=''):return '/api/communities/'+tid+('/'+action if action else '')
  def test_01_migration(self):
   self.assertEqual(self.call('/api/me',token=self.at)[1]['name'],'Owner');v=self.call(self.p(self.ca),token=self.mt)[1];self.assertEqual((v['color'],v['description'],v['role']),('#42AA11','Original description','member'));self.assertEqual(len(self.call('/api/communities',token=self.mt)[1]),1)
-  self.assertEqual(self.call('/health')[1]['build'],'2.1.0-studio')
+  self.assertEqual(self.call('/health')[1]['build'],'2.1.1-studio')
  def test_02_brand_image_rewards(self):
   p=self.p(self.ca,'brand');data={'name':'Floto v2','tagline':'Hello','description':'Private brand','color':'#0099ff'}
   self.assertEqual(self.call(p,data,self.mt)[0],403);self.assertEqual(self.call(p,data,self.bt)[0],404);self.assertEqual(self.call(p,data,self.at)[0],200)
@@ -61,4 +65,15 @@ class StudioTests(unittest.TestCase):
  def test_05_persistence(self):
   db=StudioPlatform(self.path,self.config);self.assertEqual(db.community(self.m['id'],self.ca)['role'],'member');self.assertEqual(db.community(self.a['id'],self.ca)['tagline'],'Hello');self.assertEqual(len(db.rewards(self.m['id'],self.ca,'2026-12')),2);self.assertEqual(db.connections(self.a['id'],self.ca,self.at)['providers'][0]['label'],'floto');self.assertEqual(StudioPlatform(self.path,{}).connections(self.a['id'],self.ca,self.at)['providers'][0]['configured'],False)
   with db.db() as c:self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+ def test_06_twitch(self):
+  p=self.p(self.ca,'oauth/twitch');self.assertEqual(self.call(p,{},self.mt)[0],403);self.assertEqual(self.call(p,{},self.bt)[0],404)
+  status,v,_=self.call(p,{},self.at);self.assertEqual(status,200);q=parse_qs(urlsplit(v['url']).query,keep_blank_values=True);self.assertEqual(urlsplit(v['url']).netloc,'id.twitch.tv');self.assertEqual(q['scope'],['']);self.assertEqual(q['force_verify'],['true']);self.assertEqual(q['redirect_uri'],['http://127.0.0.1/oauth/twitch/callback'])
+  cb='/oauth/twitch/callback?'+urlencode({'state':q['state'][0],'code':'fake-code'})
+  self.assertIn('session+mismatch',self.call(cb,token=self.bt)[2]);self.assertIn('Authorization+received',self.call(cb,token=self.at)[2]);self.assertIn('expired',self.call(cb,token=self.at)[2]);self.assertIn('already+linked',self.call(self.oauth(self.cb,self.bt,'twitch'),token=self.bt)[2])
+  v=self.call(self.p(self.ca,'connections'),token=self.at)[1];t=next(x for x in v['providers'] if x['provider']=='twitch');self.assertEqual((t['external_id'],t['label'],t['configured']),('456','floto_live',True));self.assertNotIn('mock-access',json.dumps(v));self.assertEqual(len(v['providers']),4)
+  with self.db.db() as c:
+   r=c.execute("SELECT secret FROM studio_connections WHERE community_id=? AND provider='twitch'",(self.ca,)).fetchone();saved=self.db.unseal(self.ca,'twitch',r['secret']);self.assertTrue(saved['identity_verified']);self.assertNotIn('access_token',saved);self.assertNotIn('refresh_token',saved)
+  reopened=StudioPlatform(self.path,self.config);self.assertEqual(next(x for x in reopened.connections(self.a['id'],self.ca)['providers'] if x['provider']=='twitch')['label'],'floto_live');self.assertFalse(next(x for x in StudioPlatform(self.path,{}).connections(self.a['id'],self.ca)['providers'] if x['provider']=='twitch')['configured'])
+  self.assertEqual(self.call(self.p(self.ca,'disconnect'),{'provider':'twitch'},self.mt)[0],403);self.assertEqual(self.call(self.p(self.ca,'disconnect'),{'provider':'twitch'},self.at)[0],200)
+  self.assertEqual(self.call(self.p(self.cb,'connections'),token=self.bt)[1]['providers'][3].get('label'),None)
 if __name__=='__main__':unittest.main(verbosity=2)

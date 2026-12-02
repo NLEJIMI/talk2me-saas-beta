@@ -18,13 +18,15 @@ CREATE TABLE IF NOT EXISTS studio_discord_pending(community_id TEXT PRIMARY KEY 
 '''
 PROVIDERS={
  'kick':('https://id.kick.com/oauth/authorize','https://id.kick.com/oauth/token','user:read channel:read'),
- 'discord':('https://discord.com/oauth2/authorize','https://discord.com/api/oauth2/token','identify guilds')}
+ 'discord':('https://discord.com/oauth2/authorize','https://discord.com/api/oauth2/token','identify guilds'),
+ 'twitch':('https://id.twitch.tv/oauth2/authorize','https://id.twitch.tv/oauth2/token','')}
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
-def external(url,form=None,bearer=None):
+def external(url,form=None,bearer=None,client_id=None):
     headers={'Accept':'application/json','User-Agent':'TALK2ME-Studio/2.1'}
     if bearer:headers['Authorization']='Bearer '+bearer
+    if client_id:headers['Client-Id']=client_id
     body=None
     if form is not None:body=urlencode(form).encode();headers['Content-Type']='application/x-www-form-urlencoded'
     try:
@@ -159,7 +161,7 @@ class StudioPlatform(Platform):
             if pending and self.vault:
                 try:choices=self.unseal(tid,'discord-pending',pending['secret'])['guilds']
                 except Problem:pass
-            return {'providers':[dict(rows.get(p,{}),provider=p,configured=self.configured(p)) for p in ('kick','discord','telegram')],'discord_guilds':choices,'discord_client_id':self.config.get('DISCORD_CLIENT_ID','') if self.configured('discord') else ''}
+            return {'providers':[dict(rows.get(p,{}),provider=p,configured=self.configured(p)) for p in ('kick','discord','telegram','twitch')],'discord_guilds':choices,'discord_client_id':self.config.get('DISCORD_CLIENT_ID','') if self.configured('discord') else ''}
     def save_connection(self,c,aid,tid,provider,ext,label,secret):
         self.require(c,aid,tid,True)
         try:c.execute('INSERT INTO studio_connections VALUES(?,?,?,?,?,?) ON CONFLICT(community_id,provider) DO UPDATE SET external_id=excluded.external_id,label=excluded.label,secret=excluded.secret,updated=excluded.updated',(tid,provider,ext,label,self.seal(tid,provider,secret),now()))
@@ -171,6 +173,7 @@ class StudioPlatform(Platform):
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True);c.execute('DELETE FROM studio_oauth WHERE expires<=? OR (community_id=? AND provider=?)',(now(),tid,provider));c.execute('DELETE FROM studio_discord_pending WHERE expires<=?',(now(),));c.execute('INSERT INTO studio_oauth VALUES(?,?,?,?,?,?,?)',(digest(state),tid,aid,digest(session),provider,verifier,now()+600))
         params={'client_id':self.config[provider.upper()+'_CLIENT_ID'],'redirect_uri':origin+'/oauth/'+provider+'/callback','response_type':'code','scope':PROVIDERS[provider][2],'state':state,'code_challenge':challenge,'code_challenge_method':'S256'}
+        if provider=='twitch':params['force_verify']='true'
         return {'url':PROVIDERS[provider][0]+'?'+urlencode(params)}
     def oauth_finish(self,aid,session,provider,state,code,origin):
         if provider not in PROVIDERS or not self.configured(provider):raise Problem(503,'Provider unavailable')
@@ -188,6 +191,19 @@ class StudioPlatform(Platform):
             ch=channels[0]
             with self.db() as c:
                 c.execute('BEGIN IMMEDIATE');self.save_connection(c,aid,tid,provider,str(ch['broadcaster_user_id']),str(ch['slug']),tokens)
+        elif provider=='twitch':
+            # Identity verification only: no persistent Twitch OAuth session or chat scopes.
+            client_id=self.config['TWITCH_CLIENT_ID']
+            verified=self.request('https://id.twitch.tv/oauth2/validate',bearer=bearer)
+            if not isinstance(verified,dict) or verified.get('client_id')!=client_id or not verified.get('user_id'):
+                raise Problem(400,'Twitch authorization could not be verified')
+            payload=self.request('https://api.twitch.tv/helix/users',bearer=bearer,client_id=client_id)
+            users=payload.get('data',[]) if isinstance(payload,dict) else []
+            if not isinstance(users,list) or len(users)!=1 or not isinstance(users[0],dict):raise Problem(400,'No authenticated Twitch channel found')
+            ch=users[0]; ext=str(ch.get('id','')); login=ch.get('login')
+            if not re.fullmatch(r'[0-9]+',ext) or ext!=str(verified['user_id']) or not isinstance(login,str) or not re.fullmatch(r'[A-Za-z0-9_]{1,25}',login):raise Problem(400,'Twitch channel identity mismatch')
+            with self.db() as c:
+                c.execute('BEGIN IMMEDIATE');self.save_connection(c,aid,tid,provider,ext,login,{'identity_verified':True,'verified_at':now()})
         else:
             guilds=self.discord_guilds(bearer)
             with self.db() as c:
@@ -228,7 +244,7 @@ class StudioPlatform(Platform):
             self.save_connection(c,aid,tid,'telegram',str(group['id']),str(group.get('title','Telegram group')),{'token':token,'bot_id':str(bot['id'])})
         return {'ok':True}
     def disconnect(self,aid,tid,provider):
-        if provider not in ('kick','discord','telegram'):raise Problem(400,'Invalid provider')
+        if provider not in ('kick','discord','telegram','twitch'):raise Problem(400,'Invalid provider')
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True);c.execute('DELETE FROM studio_connections WHERE community_id=? AND provider=?',(tid,provider));c.execute('DELETE FROM studio_oauth WHERE community_id=? AND provider=?',(tid,provider))
             if provider=='discord':c.execute('DELETE FROM studio_discord_pending WHERE community_id=?',(tid,))
