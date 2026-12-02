@@ -39,7 +39,7 @@ class StudioTests(unittest.TestCase):
  def p(self,tid,action=''):return '/api/communities/'+tid+('/'+action if action else '')
  def test_01_migration(self):
   self.assertEqual(self.call('/api/me',token=self.at)[1]['name'],'Owner');v=self.call(self.p(self.ca),token=self.mt)[1];self.assertEqual((v['color'],v['description'],v['role']),('#42AA11','Original description','member'));self.assertEqual(len(self.call('/api/communities',token=self.mt)[1]),1)
-  self.assertEqual(self.call('/health')[1]['build'],'2.1.2-studio')
+  self.assertEqual(self.call('/health')[1]['build'],'2.2.0-activity')
  def test_02_brand_image_rewards(self):
   p=self.p(self.ca,'brand');data={'name':'Floto v2','tagline':'Hello','description':'Private brand','color':'#0099ff'}
   self.assertEqual(self.call(p,data,self.mt)[0],403);self.assertEqual(self.call(p,data,self.bt)[0],404);self.assertEqual(self.call(p,data,self.at)[0],200)
@@ -67,7 +67,7 @@ class StudioTests(unittest.TestCase):
   with db.db() as c:self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
  def test_06_twitch(self):
   p=self.p(self.ca,'oauth/twitch');self.assertEqual(self.call(p,{},self.mt)[0],403);self.assertEqual(self.call(p,{},self.bt)[0],404)
-  status,v,_=self.call(p,{},self.at);self.assertEqual(status,200);q=parse_qs(urlsplit(v['url']).query,keep_blank_values=True);self.assertEqual(urlsplit(v['url']).netloc,'id.twitch.tv');self.assertEqual(q['scope'],['']);self.assertEqual(q['force_verify'],['true']);self.assertEqual(q['redirect_uri'],['http://127.0.0.1/oauth/twitch/callback'])
+  status,v,_=self.call(p,{},self.at);self.assertEqual(status,200);q=parse_qs(urlsplit(v['url']).query,keep_blank_values=True);self.assertEqual(urlsplit(v['url']).netloc,'id.twitch.tv');self.assertEqual(q['scope'],['user:read:chat user:bot channel:bot']);self.assertEqual(q['force_verify'],['true']);self.assertEqual(q['redirect_uri'],['http://127.0.0.1/oauth/twitch/callback'])
   cb='/oauth/twitch/callback?'+urlencode({'state':q['state'][0],'code':'fake-code'})
   self.assertIn('session+mismatch',self.call(cb,token=self.bt)[2]);self.assertIn('Authorization+received',self.call(cb,token=self.at)[2]);self.assertIn('expired',self.call(cb,token=self.at)[2]);self.assertIn('already+linked',self.call(self.oauth(self.cb,self.bt,'twitch'),token=self.bt)[2])
   v=self.call(self.p(self.ca,'connections'),token=self.at)[1];t=next(x for x in v['providers'] if x['provider']=='twitch');self.assertEqual((t['external_id'],t['label'],t['configured']),('456','floto_live',True));self.assertNotIn('mock-access',json.dumps(v));self.assertEqual(len(v['providers']),4)

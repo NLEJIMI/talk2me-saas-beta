@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, urlencode
 from platform_db import Platform,Problem
 from studio import StudioPlatform
+from activity import ActivityPlatform
 
 HERE=Path(__file__).parent
 class App(ThreadingHTTPServer):
@@ -38,6 +39,22 @@ class Handler(BaseHTTPRequestHandler):
     def handle_route(self,post):
         try:
             path=urlsplit(self.path).path; db=self.server.platform; data={}
+            if post and path.startswith('/hooks/') and isinstance(db,ActivityPlatform):
+                parts=path.strip('/').split('/')
+                if path!='/hooks/kick' and (len(parts)!=3 or parts[1] not in ('telegram','twitch') or len(parts[2])!=32):raise Problem(404,'Not found')
+                try:n=int(self.headers.get('Content-Length','0'))
+                except ValueError:raise Problem(400,'Invalid request')
+                if not 0<n<=131072:raise Problem(400,'Invalid webhook size')
+                raw=self.rfile.read(n)
+                try:payload=json.loads(raw)
+                except Exception:raise Problem(400,'Invalid webhook JSON')
+                if not isinstance(payload,dict):raise Problem(400,'Invalid webhook JSON')
+                if path=='/hooks/kick':db.kick_hook(self.headers,raw,payload)
+                elif parts[1]=='telegram':db.telegram_hook(parts[2],self.headers,payload)
+                else:
+                    challenge=db.twitch_hook(parts[2],self.headers,raw,payload)
+                    if challenge is not None:return self.output(200,challenge.encode(),'text/plain; charset=utf-8')
+                return self.output(200,{'ok':True})
             if post:
                 if self.headers.get('Origin')!=self.server.origin or self.headers.get('Content-Type','').split(';')[0]!='application/json':raise Problem(403,'Request origin or content type rejected')
                 try:n=int(self.headers.get('Content-Length','0'))
@@ -56,13 +73,13 @@ class Handler(BaseHTTPRequestHandler):
                 a=db.account(self.token());q=parse_qs(urlsplit(self.path).query);provider=path.split('/')[2]
                 try:
                     if q.get('error'):raise Problem(400,'Authorization cancelled')
-                    tid=db.oauth_finish(a['id'],self.token(),provider,q.get('state',[''])[0],q.get('code',[''])[0],self.server.origin);location='/?'+urlencode({'community':tid,'tab':'connections','notice':'Authorization received'})
+                    state=q.get('state',[''])[0];member=state.startswith('m_') and isinstance(db,ActivityPlatform);finish=db.member_oauth_finish if member else db.oauth_finish;tid=finish(a['id'],self.token(),provider,state,q.get('code',[''])[0],self.server.origin);location='/?'+urlencode({'community':tid,'tab':'activity' if member else 'connections','notice':'Authorization received'})
                 except Problem as e:location='/?'+urlencode({'tab':'connections','notice':str(e)})
                 self.send_response(303);self.send_header('Location',location);self.send_header('Cache-Control','no-store');self.send_header('Referrer-Policy','no-referrer');self.end_headers();return
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.1.2-studio'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.2.0-activity'})
             if post and path in ('/api/register','/api/login'):
                 self.server.rate(('auth',self.client_address[0]),30)
                 if path.endswith('register'):
@@ -80,7 +97,16 @@ class Handler(BaseHTTPRequestHandler):
             parts=path.strip('/').split('/')
             if len(parts)>=4 and parts[:2]==['api','communities'] and isinstance(db,StudioPlatform):
                 tid=parts[2];action='/'.join(parts[3:]);query=parse_qs(urlsplit(self.path).query)
-                if post and action=='brand':return self.output(200,db.brand(aid,tid,data))
+                if isinstance(db,ActivityPlatform):
+                    if not post and action=='identities':return self.output(200,db.identities(aid,tid))
+                    if post and action.startswith('identity/oauth/'):return self.output(200,db.member_oauth_start(aid,tid,self.token(),action.split('/')[-1],self.server.origin))
+                    if post and action=='identity/telegram':return self.output(200,db.telegram_code(aid,tid))
+                    if post and action=='identity/unlink':return self.output(200,db.unlink_identity(aid,tid,data.get('provider')))
+                    if action=='xp/rules':return self.output(200,db.rules(aid,tid,data if post else None))
+                    if not post and action=='xp/leaderboard':return self.output(200,db.leaderboard(aid,tid,query.get('month',[''])[0]))
+                    if not post and action=='xp/analytics':return self.output(200,db.analytics(aid,tid,query.get('month',[''])[0]))
+                    if action=='xp/sources':return self.output(200,db.source(aid,tid,data.get('provider'),data.get('enabled'),self.server.origin) if post else db.sources(aid,tid))
+                if post and action=='brand' :return self.output(200,db.brand(aid,tid,data))
                 if action in ('image/logo','image/banner'):
                     v=db.image(aid,tid,action.split('/')[1],data if post else None);return self.output(200,v,'application/json; charset=utf-8' if post else ('image/png' if action.endswith('/logo') else 'image/jpeg'))
                 if action=='rewards':return self.output(200,db.rewards(aid,tid,data.get('month') if post else query.get('month',[''])[0],data if post else None))
@@ -113,7 +139,7 @@ def main():
         mountinfo=Path('/proc/self/mountinfo')
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
-    db=StudioPlatform(root/'talk2me-beta.sqlite3');port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.1.1 listening on port {port}',flush=True)
+    db=ActivityPlatform(root/'talk2me-beta.sqlite3');db.start_discord();port=int(os.getenv('PORT','8000'))
+    print(f'TALK2ME 2.2.0 listening on port {port}',flush=True)
     App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
 if __name__=='__main__':main()

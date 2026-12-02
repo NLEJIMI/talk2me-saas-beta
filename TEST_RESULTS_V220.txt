@@ -1,0 +1,8 @@
+TALK2ME 2.2.0 – local validation
+PASS: python -m unittest -q test_foundation test_studio test_activity (17 unittest methods)
+PASS: node --check ui.js
+PASS: node test_telegram_ui.js (mocked UI)
+PASS: Python source compilation
+Provider API responses simulated; no real OAuth, Discord gateway or live webhook calls.
+Browser smoke attempted: Chromium launches, localhost navigation blocked with net::ERR_BLOCKED_BY_ADMINISTRATOR. Not passed.
+Railway Docker build and production database not accessed. Live end-to-end testing pending.

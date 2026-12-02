@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS studio_discord_pending(community_id TEXT PRIMARY KEY 
 PROVIDERS={
  'kick':('https://id.kick.com/oauth/authorize','https://id.kick.com/oauth/token','user:read channel:read'),
  'discord':('https://discord.com/oauth2/authorize','https://discord.com/api/oauth2/token','identify guilds'),
- 'twitch':('https://id.twitch.tv/oauth2/authorize','https://id.twitch.tv/oauth2/token','')}
+ 'twitch':('https://id.twitch.tv/oauth2/authorize','https://id.twitch.tv/oauth2/token','user:read:chat user:bot channel:bot')}
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
@@ -169,7 +169,7 @@ class StudioPlatform(Platform):
         self.audit(c,tid,aid,'connection.'+provider)
     def oauth_start(self,aid,tid,session,provider,origin):
         if provider not in PROVIDERS or not self.configured(provider):raise Problem(503,'Provider not configured by platform owner')
-        state=secrets.token_urlsafe(32);verifier=secrets.token_urlsafe(48);challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+        state='c_'+secrets.token_urlsafe(32);verifier=secrets.token_urlsafe(48);challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True);c.execute('DELETE FROM studio_oauth WHERE expires<=? OR (community_id=? AND provider=?)',(now(),tid,provider));c.execute('DELETE FROM studio_discord_pending WHERE expires<=?',(now(),));c.execute('INSERT INTO studio_oauth VALUES(?,?,?,?,?,?,?)',(digest(state),tid,aid,digest(session),provider,verifier,now()+600))
         params={'client_id':self.config[provider.upper()+'_CLIENT_ID'],'redirect_uri':origin+'/oauth/'+provider+'/callback','response_type':'code','scope':PROVIDERS[provider][2],'state':state,'code_challenge':challenge,'code_challenge_method':'S256'}
@@ -192,7 +192,7 @@ class StudioPlatform(Platform):
             with self.db() as c:
                 c.execute('BEGIN IMMEDIATE');self.save_connection(c,aid,tid,provider,str(ch['broadcaster_user_id']),str(ch['slug']),tokens)
         elif provider=='twitch':
-            # Identity verification only: no persistent Twitch OAuth session or chat scopes.
+            # Creator grants chat access; app access token is used by EventSub; no persistent user token.
             client_id=self.config['TWITCH_CLIENT_ID']
             verified=self.request('https://id.twitch.tv/oauth2/validate',bearer=bearer)
             if not isinstance(verified,dict) or verified.get('client_id')!=client_id or not verified.get('user_id'):
