@@ -1,0 +1,8 @@
+test_http_isolation (test_foundation.FoundationTests.test_http_isolation) ... ok
+test_no_plaintext_secrets (test_foundation.FoundationTests.test_no_plaintext_secrets) ... ok
+test_registration_gate (test_foundation.FoundationTests.test_registration_gate) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 2.605s
+
+OK

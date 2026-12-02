@@ -1,0 +1,89 @@
+import os, json, hmac, time, threading
+from collections import defaultdict,deque
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from http.cookies import SimpleCookie
+from pathlib import Path
+from urllib.parse import urlsplit
+from platform_db import Platform,Problem
+
+HERE=Path(__file__).parent
+class App(ThreadingHTTPServer):
+    daemon_threads=True
+    def __init__(self,addr,db,origin,signup_code,secure=True):
+        self.platform=db;self.origin=origin.rstrip('/');self.signup_code=signup_code;self.secure=secure
+        self.attempts=defaultdict(deque);self.rate_lock=threading.Lock();super().__init__(addr,Handler)
+    def rate(self,key,limit=20):
+        with self.rate_lock:
+            t=time.monotonic()
+            if len(self.attempts)>5000:
+                self.attempts=defaultdict(deque,{k:v for k,v in self.attempts.items() if v and t-v[-1]<60})
+            q=self.attempts[key]
+            while q and t-q[0]>60:q.popleft()
+            if len(q)>=limit:raise Problem(429,'Too many requests; try again shortly')
+            q.append(t)
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,fmt,*args):pass # no paths, credentials or invitation codes in logs
+    def token(self):
+        try:c=SimpleCookie(self.headers.get('Cookie',''));return c['t2beta'].value if 't2beta' in c else ''
+        except Exception:return ''
+    def cookie(self,t):return 't2beta='+t+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+str(604800 if t else 0)+('; Secure' if self.server.secure else '')
+    def output(self,status,data,ctype='application/json; charset=utf-8',cookie=None):
+        raw=json.dumps(data,ensure_ascii=False).encode() if ctype.startswith('application/json') else data
+        self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(raw)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        if cookie is not None:self.send_header('Set-Cookie',self.cookie(cookie))
+        self.end_headers();self.wfile.write(raw)
+    def do_GET(self):self.handle_route(False)
+    def do_POST(self):self.handle_route(True)
+    def handle_route(self,post):
+        try:
+            path=urlsplit(self.path).path; db=self.server.platform; data={}
+            if post:
+                if self.headers.get('Origin')!=self.server.origin or self.headers.get('Content-Type','').split(';')[0]!='application/json':raise Problem(403,'Request origin or content type rejected')
+                try:n=int(self.headers.get('Content-Length','0'))
+                except ValueError:raise Problem(400,'Invalid request')
+                if not 0<n<=16384:raise Problem(400,'Invalid request size')
+                try:data=json.loads(self.rfile.read(n))
+                except Exception:raise Problem(400,'Invalid JSON')
+                if not isinstance(data,dict):raise Problem(400,'Invalid JSON object')
+            if not post and path in ('/','/ui.js','/style.css'):
+                name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
+                return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.0.0-foundation'})
+            if post and path in ('/api/register','/api/login'):
+                self.server.rate(('auth',self.client_address[0]),30)
+                if path.endswith('register'):
+                    code=data.get('beta_code');
+                    if not isinstance(code,str) or not hmac.compare_digest(code,self.server.signup_code):raise Problem(403,'Beta invitation required')
+                    t,a=db.register(data.get('email'),data.get('name'),data.get('password'),data.get('kind'))
+                else:t,a=db.login(data.get('email'),data.get('password'))
+                return self.output(200,a,cookie=t)
+            if post and path=='/api/logout':db.logout(self.token());return self.output(200,{'ok':True},cookie='')
+            if not path.startswith('/api/'):raise Problem(404,'Not found')
+            a=db.account(self.token());aid=a['id'];self.server.rate(('account',aid),180)
+            if not post and path=='/api/me':return self.output(200,a)
+            if path=='/api/communities':return self.output(200,db.create(aid,data.get('name'),data.get('slug')) if post else db.list_communities(aid))
+            if post and path=='/api/join':return self.output(200,db.join(aid,data.get('code')))
+            parts=path.strip('/').split('/')
+            if len(parts) in (3,4) and parts[:2]==['api','communities']:
+                tid=parts[2];action=parts[3] if len(parts)==4 else ''
+                if not post and not action:return self.output(200,db.community(aid,tid))
+                if post and action=='settings':return self.output(200,db.settings(aid,tid,data.get('description'),data.get('color')))
+                if post and action=='invite':return self.output(200,db.invite(aid,tid))
+                if not post and action=='members':return self.output(200,db.members(aid,tid))
+                if post and action=='remove':return self.output(200,db.remove(aid,tid,data.get('account_id')))
+            raise Problem(404,'Not found')
+        except Problem as e:self.output(e.status,{'error':str(e)})
+        except Exception as e:
+            print('Request error:',type(e).__name__,flush=True);self.output(500,{'error':'Internal server error'})
+def main():
+    local=os.getenv('LOCAL_DEV')=='1'; code=os.environ.get('BETA_SIGNUP_CODE',''); origin=os.environ.get('PUBLIC_ORIGIN','')
+    if len(code)<20:raise SystemExit('Set a random BETA_SIGNUP_CODE of at least 20 characters')
+    if not origin.startswith('http://127.0.0.1:' if local else 'https://'):raise SystemExit('Set PUBLIC_ORIGIN to exact HTTPS beta origin (local: http://127.0.0.1:PORT)')
+    root=Path('./local-data' if local else '/beta-data')
+    if not local:
+        mountinfo=Path('/proc/self/mountinfo')
+        mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
+        if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
+    db=Platform(root/'talk2me-beta.sqlite3');port=int(os.getenv('PORT','8000'))
+    App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
+if __name__=='__main__':main()
