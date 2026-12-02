@@ -57,6 +57,18 @@ class ActivityPlatform(StudioPlatform):
         super().__init__(path,config,request);self.json_api=json_api or json_request;self.key_lock=threading.Lock();self.kick_key=None;self.kick_key_time=0;self.last_prune=now();self.discord_state='Not configured';self.discord_guild_ids=set();self.source_lock=threading.RLock()
         with self.db() as c:
             c.executescript(SCHEMA);c.execute('INSERT OR IGNORE INTO xp_identity_reservation SELECT provider,external_id,account_id FROM xp_identity');c.execute('DELETE FROM xp_oauth WHERE expires<=?',(now(),));c.execute('DELETE FROM xp_tg_codes WHERE expires<=?',(now(),));c.execute('DELETE FROM xp_events WHERE created<?',(now()-86400*2,))
+    def connections(self,aid,tid,session=''):
+        result=super().connections(aid,tid,session)
+        discord=next(p for p in result['providers'] if p['provider']=='discord')
+        if discord.get('external_id'):
+            with self.db() as c:
+                self.require(c,aid,tid,True)
+                r=c.execute("SELECT enabled,external_id,last_event FROM xp_sources WHERE community_id=? AND provider='discord'",(tid,)).fetchone()
+            state=self.discord_state
+            ready=state=='Gateway connected'
+            installed=(discord['external_id'] in self.discord_guild_ids) if ready else None
+            discord['bot']={'gateway':state,'installed':installed,'tracking':bool(r and r['enabled'] and r['external_id']==discord['external_id']),'last_event':r['last_event'] if r and r['external_id']==discord['external_id'] else 0}
+        return result
     def save_connection(self,c,aid,tid,provider,ext,label,secret):
         super().save_connection(c,aid,tid,provider,ext,label,secret)
         if provider=='telegram':
@@ -295,26 +307,39 @@ class ActivityPlatform(StudioPlatform):
     def start_discord(self):
         token=self.config.get('DISCORD_BOT_TOKEN')
         if not token:return
+        self.discord_state='Connecting'
         def worker():
             try:
                 import discord
                 intents=discord.Intents.none();intents.guilds=True;intents.guild_messages=True
                 client=discord.Client(intents=intents)
                 @client.event
-                async def on_ready():self.discord_guild_ids={str(g.id) for g in client.guilds};self.discord_state='Gateway connected'
+                async def on_ready():
+                    # Bot token must belong to the same application used by OAuth/install.
+                    expected=str(self.config.get('DISCORD_CLIENT_ID',''))
+                    if not expected or str(client.application_id)!=expected:
+                        self.discord_guild_ids=set();self.discord_state='Bot token / Client ID mismatch'
+                        print('Discord bot application does not match configured Client ID',flush=True)
+                        await client.close();return
+                    self.discord_guild_ids={str(g.id) for g in client.guilds};self.discord_state='Gateway connected'
+                    print('Discord activity gateway connected',flush=True)
                 @client.event
                 async def on_guild_join(g):self.discord_guild_ids.add(str(g.id))
                 @client.event
                 async def on_guild_remove(g):self.discord_guild_ids.discard(str(g.id))
                 @client.event
-                async def on_resumed():self.discord_state='Gateway connected'
+                async def on_resumed():
+                    if str(client.application_id)==str(self.config.get('DISCORD_CLIENT_ID','')):
+                        self.discord_guild_ids={str(g.id) for g in client.guilds};self.discord_state='Gateway connected'
                 @client.event
-                async def on_disconnect():self.discord_state='Gateway disconnected'
+                async def on_disconnect():
+                    if self.discord_state!='Bot token / Client ID mismatch':self.discord_state='Gateway disconnected'
                 @client.event
                 async def on_message(m):
-                    if not m.guild or m.author.bot or m.webhook_id or m.type not in (discord.MessageType.default,discord.MessageType.reply):return
+                    if self.discord_state!='Gateway connected' or not m.guild or str(m.guild.id) not in self.discord_guild_ids or m.author.bot or m.webhook_id or m.type not in (discord.MessageType.default,discord.MessageType.reply):return
                     import asyncio
                     await asyncio.to_thread(self.award,'discord',str(m.guild.id),str(m.author.id),str(m.id),int(m.created_at.timestamp()))
                 self.discord_state='Connecting';client.run(token,log_handler=None)
-            except Exception:self.discord_state='Gateway failed; verify dedicated bot token and permissions';print('Discord activity gateway stopped',flush=True)
+            except Exception as exc:
+                self.discord_guild_ids=set();self.discord_state='Gateway failed; verify dedicated bot token and permissions';print('Discord activity gateway stopped: '+type(exc).__name__,flush=True)
         threading.Thread(target=worker,daemon=True,name='discord-activity').start()

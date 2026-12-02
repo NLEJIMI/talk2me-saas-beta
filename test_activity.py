@@ -52,6 +52,20 @@ class ActivityTests(unittest.TestCase):
   status,v,_=self.call(self.p('identity/oauth/'+p),{},token);self.assertEqual(status,200);q=parse_qs(urlsplit(v['url']).query);return '/oauth/'+p+'/callback?'+urlencode({'state':q['state'][0],'code':'fake-code'})
  def test_01_migration_isolation(self):
   self.assertEqual(self.call('/health')[1]['build'],'2.2.1-oauth');self.assertEqual(self.call(self.p('live'),token=self.at)[1]['token'],self.obs);self.assertEqual(self.call(self.p('rewards')+'?month='+self.month,token=self.mt)[1][0]['reward'],'Badge');self.assertEqual(self.call(self.p('xp/rules'),token=self.mt)[1][0]['cap'],100);self.assertEqual(self.call(self.p('xp/sources'),token=self.mt)[0],403);self.assertEqual(self.call(self.p('xp/analytics')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/leaderboard')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/award'),{'points':99999},self.mt)[0],404)
+ def test_01b_discord_installation_status(self):
+  def status(token=None):
+   code,v,_=self.call(self.p('connections'),token=token or self.at);self.assertEqual(code,200)
+   return next(x for x in v['providers'] if x['provider']=='discord')['bot']
+  self.assertEqual(status()['installed'],True);self.assertFalse(status()['tracking'])
+  old_state,old_ids=self.db.discord_state,self.db.discord_guild_ids
+  try:
+   self.db.discord_guild_ids={'999'};self.assertIs(status()['installed'],False)
+   self.db.discord_state='Gateway disconnected';self.assertIsNone(status()['installed'])
+   self.db.discord_state='Bot token / Client ID mismatch';self.assertIn('mismatch',status()['gateway']);self.assertIsNone(status()['installed'])
+   self.assertEqual(self.call(self.p('connections'),token=self.mt)[0],403)
+   self.assertEqual(self.call(self.p('connections'),token=self.bt)[0],404)
+   self.assertNotIn('999',json.dumps(status()))
+  finally:self.db.discord_state,self.db.discord_guild_ids=old_state,old_ids
  def test_02_member_oauth(self):
   for p in ('kick','discord','twitch'):
    cb=self.oauth(p,self.mt);self.assertIn('session+mismatch',self.call(cb,token=self.ct)[2]);self.assertIn('Authorization+received',self.call(cb,token=self.mt)[2]);self.assertIn('expired',self.call(cb,token=self.mt)[2]);self.assertIn('already+linked',self.call(self.oauth(p,self.ct),token=self.ct)[2])
