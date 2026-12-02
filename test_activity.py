@@ -66,6 +66,20 @@ class ActivityTests(unittest.TestCase):
    self.assertEqual(self.call(self.p('connections'),token=self.bt)[0],404)
    self.assertNotIn('999',json.dumps(status()))
   finally:self.db.discord_state,self.db.discord_guild_ids=old_state,old_ids
+ def test_01c_discord_diagnostics(self):
+  from types import SimpleNamespace as N
+  def channel(visible):return N(permissions_for=lambda m:N(view_channel=visible))
+  client=N(user=N(id=123,name='SaaS bot'),application_id=123,guilds=[N(id=202,name='Mybet',me=object(),unavailable=False,text_channels=[channel(True),channel(False)]),N(id=999,name='Unrelated server',me=object(),unavailable=False,text_channels=[])])
+  old=(self.db.discord_identity,self.db.discord_details,self.db.discord_guild_ids)
+  try:
+   self.db.discord_snapshot(client)
+   code,v,_=self.call(self.p('connections'),token=self.at);self.assertEqual(code,200)
+   bot=next(x for x in v['providers'] if x['provider']=='discord')['bot']
+   self.assertEqual(bot['identity']['id'],'123');self.assertEqual(bot['guild']['visible_text_channels'],1);self.assertEqual(bot['guild']['text_channels'],2)
+   self.assertNotIn('Unrelated server',json.dumps(bot));self.assertNotIn('dedicated-token',json.dumps(bot))
+   self.db.discord_state='Gateway disconnected';code,v,_=self.call(self.p('connections'),token=self.at);bot=next(x for x in v['providers'] if x['provider']=='discord')['bot'];self.assertIsNone(bot['identity']);self.assertIsNone(bot['guild'])
+  finally:
+   self.db.discord_identity,self.db.discord_details,self.db.discord_guild_ids=old;self.db.discord_state='Gateway connected'
  def test_02_member_oauth(self):
   for p in ('kick','discord','twitch'):
    cb=self.oauth(p,self.mt);self.assertIn('session+mismatch',self.call(cb,token=self.ct)[2]);self.assertIn('Authorization+received',self.call(cb,token=self.mt)[2]);self.assertIn('expired',self.call(cb,token=self.mt)[2]);self.assertIn('already+linked',self.call(self.oauth(p,self.ct),token=self.ct)[2])

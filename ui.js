@@ -51,6 +51,9 @@ function renderDiscordBot(panel,p,clientId,id){
  const installed=b.installed===true,missing=b.installed===false;
  const heading=el('b',installed?'✓ Bot installed':missing?'Bot not installed':'Bot installation not verified');heading.className=installed?'bot-installed':'bot-pending';panel.append(heading);
  panel.append(el('small',installed?(b.tracking?'Tracking enabled · all accessible text channels':'Ready to enable tracking · all accessible text channels'):b.gateway));
+ panel.append(el('small','Linked server ID: '+p.external_id));
+ if(b.identity){panel.append(el('small','Gateway bot: '+b.identity.name+' · Bot ID: '+b.identity.id));panel.append(el('small','Application ID: '+b.identity.application_id))}
+ if(b.guild){panel.append(el('small','Verified server: '+b.guild.name+' · '+b.guild.id));const count=b.guild.visible_text_channels;panel.append(el('small',count==null?'Text channel permissions: unavailable':'Visible text channels: '+count+' / '+b.guild.text_channels));if(count===0)panel.append(el('small','Bot cannot see any text channels. Check its role and channel/category View Channel permissions in Discord.'))}
  if(b.last_event)panel.append(el('small','Last received event: '+new Date(b.last_event*1000).toLocaleString()));
  if(!installed)panel.append(el('small',missing?'Install the bot on this server, then return here. Status updates automatically.':b.gateway==='Not configured'?'Set DISCORD_BOT_TOKEN in Railway.':b.gateway==='Bot token / Client ID mismatch'?'The bot token and Discord Client ID must belong to the same Developer Application.':'Wait for the gateway or check Railway Deploy Logs.'));
  const actions=el('div',undefined,'actions');

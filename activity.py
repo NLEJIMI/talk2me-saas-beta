@@ -54,7 +54,7 @@ def external_id(v):
 
 class ActivityPlatform(StudioPlatform):
     def __init__(self,path,config=None,request=None,json_api=None):
-        super().__init__(path,config,request);self.json_api=json_api or json_request;self.key_lock=threading.Lock();self.kick_key=None;self.kick_key_time=0;self.last_prune=now();self.discord_state='Not configured';self.discord_guild_ids=set();self.source_lock=threading.RLock()
+        super().__init__(path,config,request);self.json_api=json_api or json_request;self.key_lock=threading.Lock();self.kick_key=None;self.kick_key_time=0;self.last_prune=now();self.discord_state='Not configured';self.discord_guild_ids=set();self.discord_identity=None;self.discord_details={};self.source_lock=threading.RLock()
         with self.db() as c:
             c.executescript(SCHEMA);c.execute('INSERT OR IGNORE INTO xp_identity_reservation SELECT provider,external_id,account_id FROM xp_identity');c.execute('DELETE FROM xp_oauth WHERE expires<=?',(now(),));c.execute('DELETE FROM xp_tg_codes WHERE expires<=?',(now(),));c.execute('DELETE FROM xp_events WHERE created<?',(now()-86400*2,))
     def connections(self,aid,tid,session=''):
@@ -67,7 +67,7 @@ class ActivityPlatform(StudioPlatform):
             state=self.discord_state
             ready=state=='Gateway connected'
             installed=(discord['external_id'] in self.discord_guild_ids) if ready else None
-            discord['bot']={'gateway':state,'installed':installed,'tracking':bool(r and r['enabled'] and r['external_id']==discord['external_id']),'last_event':r['last_event'] if r and r['external_id']==discord['external_id'] else 0}
+            discord['bot']={'gateway':state,'installed':installed,'tracking':bool(r and r['enabled'] and r['external_id']==discord['external_id']),'last_event':r['last_event'] if r and r['external_id']==discord['external_id'] else 0, 'identity':self.discord_identity if ready else None, 'guild':self.discord_details.get(discord['external_id']) if installed else None}
         return result
     def save_connection(self,c,aid,tid,provider,ext,label,secret):
         super().save_connection(c,aid,tid,provider,ext,label,secret)
@@ -304,6 +304,17 @@ class ActivityPlatform(StudioPlatform):
         sender=body.get('sender') or {};ch=body.get('broadcaster') or {};text=body.get('content','')
         if sender.get('user_id') and ch.get('user_id') and body.get('message_id') and not sender.get('is_anonymous') and isinstance(text,str) and text.strip() and not text.startswith(('!','/')):
             self.award('kick',ch['user_id'],sender['user_id'],str(body['message_id']),timestamp(body.get('created_at')) or timestamp(ts),subscription=sub)
+    def discord_snapshot(self,client):
+        # Called on the Discord event loop; publish only a complete snapshot.
+        identity={'id':str(client.user.id),'name':str(client.user.name),'application_id':str(client.application_id)}
+        details={}
+        for g in client.guilds:
+            channels=list(g.text_channels)
+            member=g.me
+            visible=sum(1 for ch in channels if ch.permissions_for(member).view_channel) if member is not None else None
+            details[str(g.id)]={'id':str(g.id),'name':g.name,'text_channels':len(channels),'visible_text_channels':visible if not g.unavailable else None}
+        self.discord_identity=identity;self.discord_details=details;self.discord_guild_ids=set(details)
+
     def start_discord(self):
         token=self.config.get('DISCORD_BOT_TOKEN')
         if not token:return
@@ -313,24 +324,34 @@ class ActivityPlatform(StudioPlatform):
                 import discord
                 intents=discord.Intents.none();intents.guilds=True;intents.guild_messages=True
                 client=discord.Client(intents=intents)
+                import asyncio
+                refresh_task=None
+                async def refresh_details():
+                    while not client.is_closed():
+                        await asyncio.sleep(10)
+                        if client.is_ready() and self.discord_state=='Gateway connected':
+                            try:self.discord_snapshot(client)
+                            except Exception as exc:print('Discord diagnostics refresh: '+type(exc).__name__,flush=True)
                 @client.event
                 async def on_ready():
+                    nonlocal refresh_task
                     # Bot token must belong to the same application used by OAuth/install.
                     expected=str(self.config.get('DISCORD_CLIENT_ID',''))
                     if not expected or str(client.application_id)!=expected:
                         self.discord_guild_ids=set();self.discord_state='Bot token / Client ID mismatch'
                         print('Discord bot application does not match configured Client ID',flush=True)
                         await client.close();return
-                    self.discord_guild_ids={str(g.id) for g in client.guilds};self.discord_state='Gateway connected'
-                    print('Discord activity gateway connected',flush=True)
+                    self.discord_snapshot(client);self.discord_state='Gateway connected'
+                    if refresh_task is None or refresh_task.done():refresh_task=asyncio.create_task(refresh_details())
+                    print('Discord activity gateway connected: bot '+self.discord_identity['id'],flush=True)
                 @client.event
-                async def on_guild_join(g):self.discord_guild_ids.add(str(g.id))
+                async def on_guild_join(g):self.discord_snapshot(client)
                 @client.event
-                async def on_guild_remove(g):self.discord_guild_ids.discard(str(g.id))
+                async def on_guild_remove(g):self.discord_snapshot(client)
                 @client.event
                 async def on_resumed():
                     if str(client.application_id)==str(self.config.get('DISCORD_CLIENT_ID','')):
-                        self.discord_guild_ids={str(g.id) for g in client.guilds};self.discord_state='Gateway connected'
+                        self.discord_snapshot(client);self.discord_state='Gateway connected'
                 @client.event
                 async def on_disconnect():
                     if self.discord_state!='Bot token / Client ID mismatch':self.discord_state='Gateway disconnected'
