@@ -232,9 +232,12 @@ class StudioPlatform(Platform):
         token=clean(data.get('token'),20,150,'bot token');chat=clean(data.get('chat'),2,80,'chat ID')
         if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) or not re.fullmatch(r'(?:-?[0-9]+|@[A-Za-z0-9_]+)',chat):raise Problem(400,'Invalid bot token or chat ID')
         def tg(method,form):
-            v=self.request('https://api.telegram.org/bot'+token+'/'+method,form=form)
-            if not v.get('ok'):raise Problem(400,'Telegram rejected the request')
-            return v['result']
+            hints={'getMe':'Telegram bot verification failed. Check the BotFather token and retry.','getChat':'Telegram group lookup failed. Check the group @username or numeric chat ID and that the bot has been added.','getChatMember':'Telegram bot membership lookup failed. Check that the bot is an administrator in this group.'}
+            try:
+                v=self.request('https://api.telegram.org/bot'+token+'/'+method,form=form)
+                if not v.get('ok') or 'result' not in v:raise Problem(400,'Telegram rejected the request')
+                return v['result']
+            except Problem as e:raise Problem(e.status,hints[method]) from None
         bot=tg('getMe',{});group=tg('getChat',{'chat_id':chat});member=tg('getChatMember',{'chat_id':group['id'],'user_id':bot['id']})
         if not bot.get('is_bot') or group.get('type') not in ('group','supergroup') or member.get('status')!='administrator':raise Problem(400,'Add the dedicated bot as an administrator in your Telegram group')
         with self.db() as c:

@@ -3,7 +3,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs, urlencode
 from PIL import Image
 from cryptography.fernet import Fernet
-from platform_db import Platform
+from platform_db import Platform, Problem
 from studio import StudioPlatform
 from server import App
 
@@ -39,7 +39,7 @@ class StudioTests(unittest.TestCase):
  def p(self,tid,action=''):return '/api/communities/'+tid+('/'+action if action else '')
  def test_01_migration(self):
   self.assertEqual(self.call('/api/me',token=self.at)[1]['name'],'Owner');v=self.call(self.p(self.ca),token=self.mt)[1];self.assertEqual((v['color'],v['description'],v['role']),('#42AA11','Original description','member'));self.assertEqual(len(self.call('/api/communities',token=self.mt)[1]),1)
-  self.assertEqual(self.call('/health')[1]['build'],'2.1.1-studio')
+  self.assertEqual(self.call('/health')[1]['build'],'2.1.2-studio')
  def test_02_brand_image_rewards(self):
   p=self.p(self.ca,'brand');data={'name':'Floto v2','tagline':'Hello','description':'Private brand','color':'#0099ff'}
   self.assertEqual(self.call(p,data,self.mt)[0],403);self.assertEqual(self.call(p,data,self.bt)[0],404);self.assertEqual(self.call(p,data,self.at)[0],200)
@@ -76,4 +76,19 @@ class StudioTests(unittest.TestCase):
   reopened=StudioPlatform(self.path,self.config);self.assertEqual(next(x for x in reopened.connections(self.a['id'],self.ca)['providers'] if x['provider']=='twitch')['label'],'floto_live');self.assertFalse(next(x for x in StudioPlatform(self.path,{}).connections(self.a['id'],self.ca)['providers'] if x['provider']=='twitch')['configured'])
   self.assertEqual(self.call(self.p(self.ca,'disconnect'),{'provider':'twitch'},self.mt)[0],403);self.assertEqual(self.call(self.p(self.ca,'disconnect'),{'provider':'twitch'},self.at)[0],200)
   self.assertEqual(self.call(self.p(self.cb,'connections'),token=self.bt)[1]['providers'][3].get('label'),None)
+ def test_07_telegram_diagnostics(self):
+  token='400:abcdefghijklmnopqrstuv';data={'token':token,'chat':'-12345'};original=self.db.request
+  try:
+   for method,hint in [('getMe','bot verification failed'),('getChat','group lookup failed'),('getChatMember','membership lookup failed')]:
+    def fail(url,form=None,bearer=None,client_id=None):
+     if url.endswith('/'+method):raise Problem(502,'sensitive simulated detail '+token)
+     return original(url,form,bearer,client_id)
+    self.db.request=fail
+    status,v,_=self.call(self.p(self.ca,'telegram/connect'),data,self.at)
+    self.assertEqual(status,502);self.assertIn(hint,v['error']);self.assertNotIn(token,str(v))
+   self.db.request=original
+   self.assertEqual(self.call(self.p(self.ca,'telegram/connect'),data,self.at)[0],200)
+   self.assertEqual(next(x for x in self.call(self.p(self.ca,'connections'),token=self.at)[1]['providers'] if x['provider']=='telegram')['label'],'Telegram test')
+   self.assertEqual(self.call('/ui.js?v=212')[0],200)
+  finally:self.db.request=original
 if __name__=='__main__':unittest.main(verbosity=2)
