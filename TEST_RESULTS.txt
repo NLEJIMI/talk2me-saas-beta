@@ -1,8 +1,17 @@
 test_http_isolation (test_foundation.FoundationTests.test_http_isolation) ... ok
 test_no_plaintext_secrets (test_foundation.FoundationTests.test_no_plaintext_secrets) ... ok
 test_registration_gate (test_foundation.FoundationTests.test_registration_gate) ... ok
+test_01_migration (test_studio.StudioTests.test_01_migration) ... ok
+test_02_brand_image_rewards (test_studio.StudioTests.test_02_brand_image_rewards) ... ok
+test_03_live_overlay (test_studio.StudioTests.test_03_live_overlay) ... ok
+test_04_connections (test_studio.StudioTests.test_04_connections) ... ok
+test_05_persistence (test_studio.StudioTests.test_05_persistence) ... ok
 
 ----------------------------------------------------------------------
-Ran 3 tests in 2.605s
+Ran 8 tests in 2.978s
 
 OK
+ui.js syntax OK
+overlay.js syntax OK
+Python compile OK
+External provider APIs mocked. Chromium local navigation blocked by administrator; browser end-to-end not completed. Railway deployment not tested.

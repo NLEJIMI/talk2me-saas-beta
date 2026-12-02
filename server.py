@@ -3,8 +3,9 @@ from collections import defaultdict,deque
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from http.cookies import SimpleCookie
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs, urlencode
 from platform_db import Platform,Problem
+from studio import StudioPlatform
 
 HERE=Path(__file__).parent
 class App(ThreadingHTTPServer):
@@ -26,7 +27,7 @@ class Handler(BaseHTTPRequestHandler):
     def token(self):
         try:c=SimpleCookie(self.headers.get('Cookie',''));return c['t2beta'].value if 't2beta' in c else ''
         except Exception:return ''
-    def cookie(self,t):return 't2beta='+t+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+str(604800 if t else 0)+('; Secure' if self.server.secure else '')
+    def cookie(self,t):return 't2beta='+t+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+str(604800 if t else 0)+('; Secure' if self.server.secure else '')
     def output(self,status,data,ctype='application/json; charset=utf-8',cookie=None):
         raw=json.dumps(data,ensure_ascii=False).encode() if ctype.startswith('application/json') else data
         self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(raw)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
@@ -41,14 +42,27 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get('Origin')!=self.server.origin or self.headers.get('Content-Type','').split(';')[0]!='application/json':raise Problem(403,'Request origin or content type rejected')
                 try:n=int(self.headers.get('Content-Length','0'))
                 except ValueError:raise Problem(400,'Invalid request')
-                if not 0<n<=16384:raise Problem(400,'Invalid request size')
+                if not 0<n<=(1_450_000 if path.endswith(('/image/logo','/image/banner')) else 131072 if path.endswith('/rewards') else 32768):raise Problem(400,'Invalid request size')
                 try:data=json.loads(self.rfile.read(n))
                 except Exception:raise Problem(400,'Invalid JSON')
                 if not isinstance(data,dict):raise Problem(400,'Invalid JSON object')
+            if not post and path in ('/overlay.js','/overlay.css'):
+                return self.output(200,(HERE/path[1:]).read_bytes(),('text/javascript' if path.endswith('.js') else 'text/css')+'; charset=utf-8')
+            if not post and path.startswith('/overlay/'):
+                token=path.split('/')[-1];db.overlay(token);return self.output(200,(HERE/'overlay.html').read_bytes(),'text/html; charset=utf-8')
+            if not post and path.startswith('/public/overlay/'):
+                return self.output(200,db.overlay(path.split('/')[-1]))
+            if not post and path in ('/oauth/kick/callback','/oauth/discord/callback'):
+                a=db.account(self.token());q=parse_qs(urlsplit(self.path).query);provider=path.split('/')[2]
+                try:
+                    if q.get('error'):raise Problem(400,'Authorization cancelled')
+                    tid=db.oauth_finish(a['id'],self.token(),provider,q.get('state',[''])[0],q.get('code',[''])[0],self.server.origin);location='/?'+urlencode({'community':tid,'tab':'connections','notice':'Authorization received'})
+                except Problem as e:location='/?'+urlencode({'tab':'connections','notice':str(e)})
+                self.send_response(303);self.send_header('Location',location);self.send_header('Cache-Control','no-store');self.send_header('Referrer-Policy','no-referrer');self.end_headers();return
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.0.0-foundation'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.1.0-studio'})
             if post and path in ('/api/register','/api/login'):
                 self.server.rate(('auth',self.client_address[0]),30)
                 if path.endswith('register'):
@@ -64,6 +78,21 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/communities':return self.output(200,db.create(aid,data.get('name'),data.get('slug')) if post else db.list_communities(aid))
             if post and path=='/api/join':return self.output(200,db.join(aid,data.get('code')))
             parts=path.strip('/').split('/')
+            if len(parts)>=4 and parts[:2]==['api','communities'] and isinstance(db,StudioPlatform):
+                tid=parts[2];action='/'.join(parts[3:]);query=parse_qs(urlsplit(self.path).query)
+                if post and action=='brand':return self.output(200,db.brand(aid,tid,data))
+                if action in ('image/logo','image/banner'):
+                    v=db.image(aid,tid,action.split('/')[1],data if post else None);return self.output(200,v,'application/json; charset=utf-8' if post else ('image/png' if action.endswith('/logo') else 'image/jpeg'))
+                if action=='rewards':return self.output(200,db.rewards(aid,tid,data.get('month') if post else query.get('month',[''])[0],data if post else None))
+                if not post and action=='overview':return self.output(200,db.overview(aid,tid))
+                if action=='live':return self.output(200,db.live(aid,tid,data if post else None))
+                if not post and action=='connections':return self.output(200,db.connections(aid,tid,self.token()))
+                if post and action.startswith('oauth/'):
+                    self.server.rate(('provider',aid),20);return self.output(200,db.oauth_start(aid,tid,self.token(),action.split('/')[1],self.server.origin))
+                if post and action=='discord/select':return self.output(200,db.discord_select(aid,tid,self.token(),data.get('guild')))
+                if post and action=='telegram/connect':
+                    self.server.rate(('provider',aid),20);return self.output(200,db.telegram(aid,tid,data))
+                if post and action=='disconnect':return self.output(200,db.disconnect(aid,tid,data.get('provider')))
             if len(parts) in (3,4) and parts[:2]==['api','communities']:
                 tid=parts[2];action=parts[3] if len(parts)==4 else ''
                 if not post and not action:return self.output(200,db.community(aid,tid))
@@ -84,6 +113,7 @@ def main():
         mountinfo=Path('/proc/self/mountinfo')
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
-    db=Platform(root/'talk2me-beta.sqlite3');port=int(os.getenv('PORT','8000'))
+    db=StudioPlatform(root/'talk2me-beta.sqlite3');port=int(os.getenv('PORT','8000'))
+    print(f'TALK2ME 2.1.0 listening on port {port}',flush=True)
     App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
 if __name__=='__main__':main()
