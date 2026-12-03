@@ -166,7 +166,7 @@ class MissionsPlatform(ActivityPlatform):
     def public_contests(self,aid):
         today=utc_day(now())
         with self.db() as c:
-            return [self.contest_view(c,r,aid) for r in c.execute('SELECT * FROM contest_defs WHERE visibility=\'public\' AND archived=0 AND start_day<=? AND end_day>=? ORDER BY created DESC,id LIMIT 100',(today,today))]
+            return [self.contest_view(c,r,aid) for r in c.execute('SELECT * FROM contest_defs WHERE visibility=\'public\' AND archived=0 AND NOT EXISTS(SELECT 1 FROM admin_community_holds h WHERE h.community_id=contest_defs.community_id) AND start_day<=? AND end_day>=? ORDER BY created DESC,id LIMIT 100',(today,today))]
 
     def contest_enter(self,aid,tid,data):
         cid=data.get('id');submission=clean(data.get('submission',''),0,500,'submission')

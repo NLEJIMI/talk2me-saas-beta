@@ -139,10 +139,14 @@ class Handler(BaseHTTPRequestHandler):
             if not post and path in ('/manifest.webmanifest','/app-icon-192.png','/app-icon-512.png','/brand-talk2me.png'):
                 return self.output(200,(HERE/path[1:]).read_bytes(),'application/manifest+json' if path.endswith('.webmanifest') else 'image/png')
             if not post and path=='/sw.js':return self.output(200,(HERE/'sw.js').read_bytes(),'text/javascript; charset=utf-8')
+            if not post and path in ('/super-admin','/super-admin/','/super-admin.js','/super-admin.css'):
+                name='super-admin.html' if path in ('/super-admin','/super-admin/') else path[1:]
+                ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
+                return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.11.1-hotfix' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
@@ -180,6 +184,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.output(200,{'location':self.complete_oauth(aid,data.get('provider'),data.get('state'),data.get('code'),data.get('cancelled') is True)})
             if isinstance(db,CommercialPlatform):
                 if not post and path=='/api/commercial/access':return self.output(200,db.commercial_access(aid))
+                if path.startswith('/api/super-admin/'):
+                    section=path.split('/')[-1];q=parse_qs(urlsplit(self.path).query)
+                    try:page=int(q.get('page',['1'])[0])
+                    except ValueError:raise Problem(400,'Invalid page')
+                    return self.output(200,db.admin_directory(aid,section,q.get('q',[''])[0],page,data if post else None))
                 if path=='/api/commercial/admin':return self.output(200,db.commercial_admin(aid,data if post else None))
             if not post and path=='/api/me':return self.output(200,a)
             if post and path=='/api/profile':return self.output(200,db.update_profile(aid,data.get('name')))
@@ -287,6 +296,6 @@ def main():
     path=root/'talk2me-beta.sqlite3';snapshot=pre_upgrade_backup(path)
     if snapshot:print('Pre-upgrade database snapshot saved',flush=True)
     db=BetaPlatform(path);db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.11.1 listening on port {port}',flush=True)
+    print(f'TALK2ME 2.12.0 listening on port {port}',flush=True)
     app=App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local);app.start_monitor();app.serve_forever()
 if __name__=='__main__':main()

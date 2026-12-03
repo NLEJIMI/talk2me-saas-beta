@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS community_settings (
 CREATE TABLE IF NOT EXISTS invites (
  token_hash TEXT PRIMARY KEY, community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,
  expires INTEGER NOT NULL, uses_left INTEGER NOT NULL CHECK(uses_left>=0));
+CREATE TABLE IF NOT EXISTS admin_account_blocks(account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, reason TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS admin_community_holds(community_id TEXT PRIMARY KEY REFERENCES communities(id) ON DELETE CASCADE, reason TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS admin_beta_settings(kind TEXT PRIMARY KEY CHECK(kind IN ('creator','member')), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
 CREATE INDEX IF NOT EXISTS membership_account ON memberships(account_id);
 CREATE TABLE IF NOT EXISTS audit (
  id INTEGER PRIMARY KEY, community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,
@@ -62,6 +65,9 @@ class Platform:
         if community_name and kind!='creator':raise Problem(400,'Creator account required')
         salt=secrets.token_bytes(16); hashed=password_hash(password,salt); aid=uuid.uuid4().hex
         with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            gate=c.execute('SELECT enabled FROM admin_beta_settings WHERE kind=?',(kind,)).fetchone()
+            if gate is not None and not gate[0]:raise Problem(403,'Beta registration is currently closed for this account type')
             try: c.execute('INSERT INTO accounts VALUES(?,?,?,?,?,?,?)',(aid,email,name,kind,salt,hashed,now()))
             except sqlite3.IntegrityError: raise Problem(409,'Registration unavailable')
             if community_name:
@@ -78,6 +84,11 @@ class Platform:
             r=c.execute('SELECT * FROM accounts WHERE email=?',(email.strip().lower(),)).fetchone()
             check=password_hash(password,r['salt'] if r else b'\0'*16)
             if not r or not hmac.compare_digest(check,r['password_hash']): raise Problem(401,'Invalid credentials')
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute('SELECT 1 FROM admin_account_blocks WHERE account_id=?',(r['id'],)).fetchone():raise Problem(403,'Account access suspended')
+            # Recheck credentials in the write transaction after hashing.
+            fresh=c.execute('SELECT password_hash FROM accounts WHERE id=?',(r['id'],)).fetchone()
+            if not fresh or not hmac.compare_digest(check,fresh[0]):raise Problem(401,'Invalid credentials')
             token=secrets.token_urlsafe(32); c.execute('DELETE FROM sessions WHERE expires<=?',(now(),))
             c.execute('INSERT INTO sessions VALUES(?,?,?)',(digest(token),r['id'],now()+7*86400))
             return token,self.public_account(r)
@@ -86,7 +97,7 @@ class Platform:
     def account(self,token):
         if not token or len(token)>128: raise Problem(401,'Sign in required')
         with self.db() as c:
-            r=c.execute('SELECT a.* FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.expires>?',(digest(token),now())).fetchone()
+            r=c.execute('SELECT a.* FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.expires>? AND NOT EXISTS(SELECT 1 FROM admin_account_blocks b WHERE b.account_id=a.id)',(digest(token),now())).fetchone()
             if not r: raise Problem(401,'Sign in required')
             return self.public_account(r)
     def logout(self,token):

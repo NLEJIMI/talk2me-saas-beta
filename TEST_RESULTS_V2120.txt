@@ -1,0 +1,28 @@
+test_01_access (test_super_admin2120.SuperAdminTests.test_01_access) ... ok
+test_02_directory (test_super_admin2120.SuperAdminTests.test_02_directory) ... ok
+test_03_account_controls (test_super_admin2120.SuperAdminTests.test_03_account_controls) ... ok
+test_04_registration (test_super_admin2120.SuperAdminTests.test_04_registration) ... ok
+test_05_community_hold (test_super_admin2120.SuperAdminTests.test_05_community_hold) ... ok
+test_01_access_migration (test_commercial.CommercialTest.test_01_access_migration) ... ok
+test_02_workflow (test_commercial.CommercialTest.test_02_workflow) ... ok
+test_03_ad_and_tenant_isolation (test_commercial.CommercialTest.test_03_ad_and_tenant_isolation) ... ok
+test_http_isolation (test_foundation.FoundationTests.test_http_isolation) ... ok
+test_no_plaintext_secrets (test_foundation.FoundationTests.test_no_plaintext_secrets) ... ok
+test_registration_gate (test_foundation.FoundationTests.test_registration_gate) ... ok
+test_contest_permalink_public_only (test_growth_completion.GrowthCompletionTest.test_contest_permalink_public_only) ... ok
+test_live_provider_refresh_privacy_and_staleness (test_growth_completion.GrowthCompletionTest.test_live_provider_refresh_privacy_and_staleness) ... ok
+test_migration_categories_and_access (test_growth_completion.GrowthCompletionTest.test_migration_categories_and_access) ... ok
+test_referrals_same_platform_and_owner_stats (test_growth_completion.GrowthCompletionTest.test_referrals_same_platform_and_owner_stats) ... ok
+test_backup_restore_and_settings_do_not_reenable (test_beta211.BetaTest.test_backup_restore_and_settings_do_not_reenable) ... ok
+test_concurrent_draw_and_isolation (test_beta211.BetaTest.test_concurrent_draw_and_isolation) ... ok
+test_http_permissions_and_csrf (test_beta211.BetaTest.test_http_permissions_and_csrf) ... ok
+test_migration_unifies_entries_history_and_sources (test_beta211.BetaTest.test_migration_unifies_entries_history_and_sources) ... ok
+test_one_token_three_animations_repeat_and_restart (test_beta211.BetaTest.test_one_token_three_animations_repeat_and_restart) ... ok
+test_unified_chat_and_preupgrade_snapshot (test_beta211.BetaTest.test_unified_chat_and_preupgrade_snapshot) ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 14.963s
+
+OK
+
+Node --check passed for super-admin.js and ui.js. Python compilation passed. Full regression timed out before summary. Browser E2E and production deployment not performed.

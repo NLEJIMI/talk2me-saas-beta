@@ -25,6 +25,7 @@ class GrowthPlatform(MissionsPlatform):
             self.require(c,aid,tid,True)
             if data is not None:
                 if any(type(data.get(k)) is not bool for k in ('public','referrals')):raise Problem(400,'Invalid settings')
+                if data['public'] and c.execute('SELECT 1 FROM admin_community_holds WHERE community_id=?',(tid,)).fetchone():raise Problem(403,'Public visibility restricted by platform administrator')
                 c.execute('INSERT INTO growth_settings VALUES(?,?,?) ON CONFLICT(community_id) DO UPDATE SET public=excluded.public,referrals=excluded.referrals',(tid,int(data['public']),int(data['referrals'])))
                 self.audit(c,tid,aid,'growth.settings')
             r=c.execute('SELECT public,referrals FROM growth_settings WHERE community_id=?',(tid,)).fetchone()
