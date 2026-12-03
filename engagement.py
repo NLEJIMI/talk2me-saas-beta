@@ -6,7 +6,7 @@ from activity import PLATFORMS, utc_day, fresh, timestamp
 from trust import TrustPlatform
 
 EXTRAS={'platform_battle':('Platform Battle',{'duration_minutes':30,'join_seconds':60,'reward':250,'minimum_xp':10}), 'watchtime':('Watchtime & Presence',{'interval_minutes':30,'reward':5,'daily_cap':100,'kick':1,'twitch':1})}
-LIMITS={'duration_minutes':(1,180),'join_seconds':(15,300),'reward':(1,10000),'minimum_xp':(1,1000),'interval_minutes':(5,120),'daily_cap':(1,1000),'kick':(0,1),'twitch':(0,1)}
+LIMITS={'duration_minutes':(1,43200),'join_seconds':(15,300),'reward':(1,10000),'minimum_xp':(1,1000),'interval_minutes':(5,120),'daily_cap':(1,1000),'kick':(0,1),'twitch':(0,1)}
 ALERT_TYPES={'member':'New community member','battle':'Platform Battle winner','follow':'New follower','sub':'New subscriber','gift':'Gifted subscriptions','raid':'Incoming raid'}
 KICK_EVENTS={'channel.followed':'follow','channel.subscription.new':'sub','channel.subscription.gifts':'gift'}
 TWITCH_EVENTS={'channel.follow':('2','follow'),'channel.subscribe':('1','sub'),'channel.subscription.gift':('1','gift'),'channel.raid':('1','raid')}
@@ -84,7 +84,7 @@ class EngagementPlatform(TrustPlatform):
             if aid:
                 e=c.execute('SELECT team,score,paid FROM engagement_entry WHERE battle_id=? AND account_id=?',(b['id'],aid)).fetchone();out['me']=dict(e) if e else None
         if owner:
-            out['platforms']=[r[0] for r in c.execute('SELECT x.provider FROM xp_sources x JOIN studio_connections s USING(community_id,provider) WHERE x.community_id=? AND x.enabled=1 AND x.external_id=s.external_id ORDER BY x.provider',(tid,))];out['history']=[dict(x) for x in c.execute("SELECT id,team_a,team_b,score_a,score_b,winner,paid,phase,ends FROM engagement_battle WHERE community_id=? AND phase<>'open' ORDER BY id DESC LIMIT 20",(tid,))]
+            out['default_duration_minutes']=json.loads(r['config'])['duration_minutes'];out['platforms']=[r[0] for r in c.execute('SELECT x.provider FROM xp_sources x JOIN studio_connections s USING(community_id,provider) WHERE x.community_id=? AND x.enabled=1 AND x.external_id=s.external_id ORDER BY x.provider',(tid,))];out['history']=[dict(x) for x in c.execute("SELECT id,team_a,team_b,score_a,score_b,winner,paid,phase,ends FROM engagement_battle WHERE community_id=? AND phase<>'open' ORDER BY id DESC LIMIT 20",(tid,))]
         return out
     def battle(self,aid,tid,data=None):
         t=now()
@@ -99,7 +99,9 @@ class EngagementPlatform(TrustPlatform):
                     if b and b['phase']=='open':raise Problem(409,'Battle already active')
                     a,z=data.get('team_a'),data.get('team_b');available=self._battle_view(c,tid,aid,t,True)['platforms']
                     if a==z or a not in available or z not in available:raise Problem(400,'Choose two different connected tracking platforms')
-                    cfg=json.loads(r['config']);starts=t+cfg['join_seconds'];c.execute("INSERT INTO engagement_battle(community_id,team_a,team_b,starts,ends,reward,minimum,phase) VALUES(?,?,?,?,?,?,?,'open')",(tid,a,z,starts,starts+cfg['duration_minutes']*60,cfg['reward'],cfg['minimum_xp']))
+                    cfg=json.loads(r['config']);duration=data.get('duration_minutes',cfg['duration_minutes'])
+                    if type(duration) is not int or not 1<=duration<=43200:raise Problem(400,'Invalid battle duration')
+                    starts=t+cfg['join_seconds'];c.execute("INSERT INTO engagement_battle(community_id,team_a,team_b,starts,ends,reward,minimum,phase) VALUES(?,?,?,?,?,?,?,'open')",(tid,a,z,starts,starts+duration*60,cfg['reward'],cfg['minimum_xp']))
                 elif action=='join':
                     if not b or b['phase']!='open' or t>=b['starts']:raise Problem(409,'Team selection closed')
                     team=data.get('team')
