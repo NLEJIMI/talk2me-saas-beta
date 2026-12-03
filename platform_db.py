@@ -83,6 +83,27 @@ class Platform:
     def logout(self,token):
         if token:
             with self.db() as c:c.execute('DELETE FROM sessions WHERE token_hash=?',(digest(token),))
+    def update_profile(self,aid,name):
+        name=clean(name,2,60,'name')
+        with self.db() as c:
+            c.execute('UPDATE accounts SET name=? WHERE id=?',(name,aid))
+            r=c.execute('SELECT * FROM accounts WHERE id=?',(aid,)).fetchone()
+            if not r:raise Problem(401,'Sign in required')
+            return self.public_account(r)
+    def change_password(self,aid,token,current_password,new_password):
+        if not isinstance(current_password,str) or not 1<=len(current_password)<=128:raise Problem(400,'Enter current password')
+        if not isinstance(new_password,str) or not 12<=len(new_password)<=128:raise Problem(400,'Password must be 12–128 characters')
+        if current_password==new_password:raise Problem(400,'Choose a different password')
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            r=c.execute('SELECT salt,password_hash FROM accounts WHERE id=?',(aid,)).fetchone()
+            session=c.execute('SELECT 1 FROM sessions WHERE token_hash=? AND account_id=? AND expires>?',(digest(token),aid,now())).fetchone()
+            if not r or not session:raise Problem(401,'Sign in required')
+            if not hmac.compare_digest(password_hash(current_password,r['salt']),r['password_hash']):raise Problem(403,'Current password is incorrect')
+            salt=secrets.token_bytes(16)
+            c.execute('UPDATE accounts SET salt=?,password_hash=? WHERE id=?',(salt,password_hash(new_password,salt),aid))
+            c.execute('DELETE FROM sessions WHERE account_id=? AND token_hash<>?',(aid,digest(token)))
+        return {'ok':True}
     def list_communities(self,aid):
         with self.db() as c:return [dict(r) for r in c.execute('SELECT t.id,t.slug,t.name,m.role FROM memberships m JOIN communities t ON t.id=m.community_id WHERE m.account_id=? ORDER BY t.name',(aid,))]
     def create(self,aid,name,slug):

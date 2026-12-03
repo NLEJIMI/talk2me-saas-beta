@@ -9,7 +9,7 @@ from studio import StudioPlatform
 from activity import ActivityPlatform
 
 HERE=Path(__file__).parent
-CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/">TALK<span>2</span>ME</a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
+CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/"><img src="/brand-talk2me.png" alt="TALK2ME" width="172" height="58"></a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
 CALLBACK_JS=b'''"use strict";
 const params=new URLSearchParams(location.search), provider=location.pathname.split("/")[2];
 const payload={provider,state:params.get("state")||"",code:params.get("code")||"",cancelled:params.has("error")};
@@ -98,10 +98,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self.output(200,CALLBACK_HTML,'text/html; charset=utf-8')
                 location=self.complete_oauth(a['id'],provider,q.get('state',[''])[0],q.get('code',[''])[0],bool(q.get('error')))
                 self.send_response(303);self.send_header('Location',location);self.send_header('Cache-Control','no-store');self.send_header('Referrer-Policy','no-referrer');self.end_headers();return
+            if not post and path in ('/manifest.webmanifest','/app-icon-192.png','/app-icon-512.png','/brand-talk2me.png'):
+                return self.output(200,(HERE/path[1:]).read_bytes(),'application/manifest+json' if path.endswith('.webmanifest') else 'image/png')
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.2.7-integrations'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.3.0-member'})
             if post and path in ('/api/register','/api/login'):
                 self.server.rate(('auth',self.client_address[0]),30)
                 if path.endswith('register'):
@@ -117,6 +119,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.rate(('provider',aid),20)
                 return self.output(200,{'location':self.complete_oauth(aid,data.get('provider'),data.get('state'),data.get('code'),data.get('cancelled') is True)})
             if not post and path=='/api/me':return self.output(200,a)
+            if post and path=='/api/profile':return self.output(200,db.update_profile(aid,data.get('name')))
+            if post and path=='/api/password':
+                self.server.rate(('password',aid),8)
+                return self.output(200,db.change_password(aid,self.token(),data.get('current_password'),data.get('new_password')))
             if path=='/api/communities':return self.output(200,db.create(aid,data.get('name'),data.get('slug')) if post else db.list_communities(aid))
             if post and path=='/api/join':return self.output(200,db.join(aid,data.get('code')))
             parts=path.strip('/').split('/')
@@ -177,6 +183,6 @@ def main():
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
     db=ActivityPlatform(root/'talk2me-beta.sqlite3');db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.2.7 listening on port {port}',flush=True)
+    print(f'TALK2ME 2.3.0 listening on port {port}',flush=True)
     App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
 if __name__=='__main__':main()
