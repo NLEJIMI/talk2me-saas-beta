@@ -32,7 +32,7 @@ class GrowthPlatform(MissionsPlatform):
             return dict(public=bool(r and r['public']),referrals=bool(r and r['referrals']))
     def hub(self,aid):
         with self.db() as c:
-            rows=c.execute('''SELECT t.id,t.name,t.slug,m.role,s.description,s.color,EXISTS(SELECT 1 FROM studio_images i WHERE i.community_id=t.id AND i.kind='logo') has_logo, (SELECT count(*) FROM memberships mm WHERE mm.community_id=t.id) members FROM memberships m JOIN communities t ON t.id=m.community_id JOIN community_settings s ON s.community_id=t.id WHERE m.account_id=? ORDER BY t.name''',(aid,)).fetchall()
+            rows=c.execute('''SELECT t.id,t.name,t.slug,m.role,s.description,s.color,EXISTS(SELECT 1 FROM studio_images i WHERE i.community_id=t.id AND i.kind='logo') has_logo, EXISTS(SELECT 1 FROM studio_images i WHERE i.community_id=t.id AND i.kind='banner') has_banner, (SELECT count(*) FROM memberships mm WHERE mm.community_id=t.id) members FROM memberships m JOIN communities t ON t.id=m.community_id JOIN community_settings s ON s.community_id=t.id WHERE m.account_id=? ORDER BY t.name''',(aid,)).fetchall()
             return [dict(r) for r in rows]
     def discover(self,aid):
         with self.db() as c:

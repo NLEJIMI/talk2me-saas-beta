@@ -42,7 +42,7 @@ class GrowthCompletionPlatform(LivePlatform):
             rows=c.execute('''SELECT t.id,t.name,t.slug,s.description,s.color,COALESCE(cat.category,'other') category,
               EXISTS(SELECT 1 FROM memberships m WHERE m.community_id=t.id AND m.account_id=?) joined,
               (SELECT count(*) FROM memberships m WHERE m.community_id=t.id) members,
-              EXISTS(SELECT 1 FROM studio_images i WHERE i.community_id=t.id AND i.kind='logo') has_logo,
+              EXISTS(SELECT 1 FROM studio_images i WHERE i.community_id=t.id AND i.kind='logo') has_logo, EXISTS(SELECT 1 FROM studio_images i WHERE i.community_id=t.id AND i.kind='banner') has_banner,
               (SELECT count(DISTINCT d.account_id) FROM xp_daily d WHERE d.community_id=t.id AND d.day>=date(?,'unixepoch','-6 days') AND d.messages>0) active_members
               FROM growth_settings g JOIN communities t ON t.id=g.community_id JOIN community_settings s ON s.community_id=t.id LEFT JOIN discovery_category cat ON cat.community_id=t.id WHERE g.public=1 ORDER BY t.name LIMIT 1000''',(aid,t)).fetchall()
             live={}

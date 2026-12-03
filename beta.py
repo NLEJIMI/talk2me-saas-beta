@@ -113,6 +113,20 @@ class BetaPlatform(GrowthCompletionPlatform):
             v['active_members_14d']=c.execute("SELECT COUNT(DISTINCT account_id) FROM xp_daily WHERE community_id=? AND day>=? AND day<=? AND provider IN ('kick','twitch','discord','telegram','missions') AND (xp>0 OR messages>0)",(tid,start,today.isoformat())).fetchone()[0]
             v['monthly_activity_xp']=c.execute("SELECT COALESCE(SUM(xp),0) FROM xp_daily WHERE community_id=? AND substr(day,1,7)=? AND provider IN ('kick','twitch','discord','telegram','missions')",(tid,month)).fetchone()[0]
             v['monthly_messages']=c.execute("SELECT COALESCE(SUM(messages),0) FROM xp_daily WHERE community_id=? AND substr(day,1,7)=? AND provider IN ('kick','twitch','discord','telegram')",(tid,month)).fetchone()[0]
+            # Daily aggregate capacity uses linked, unblocked community accounts,
+            # not the monthly distribution of XP among providers.
+            from activity import PLATFORMS
+            rules={r['provider']:r for r in c.execute('SELECT provider,points,cap FROM xp_rules WHERE community_id=?',(tid,))}
+            linked={r['provider']:r['n'] for r in c.execute("""SELECT i.provider,COUNT(*) n FROM xp_identity i JOIN memberships m ON m.account_id=i.account_id WHERE m.community_id=? AND NOT EXISTS(SELECT 1 FROM admin_account_blocks b WHERE b.account_id=i.account_id) GROUP BY i.provider""",(tid,))}
+            earned={r['provider']:r['xp'] for r in c.execute('SELECT provider,COALESCE(SUM(xp),0) xp FROM xp_daily WHERE community_id=? AND day=? GROUP BY provider',(tid,today.isoformat()))}
+            v['platform_daily']=[]
+            for provider in PLATFORMS:
+                rule=rules.get(provider,{'points':1,'cap':100})
+                cap=rule['cap'] if rule['points']>0 else 0
+                n=linked.get(provider,0)
+                v['platform_daily'].append(dict(provider=provider,xp=int(earned.get(provider,0)),cap_per_member=cap,linked_members=n,capacity=cap*n))
+            v['missions_today_xp']=int(earned.get('missions',0))
+
 
         return v
     def upcoming_public_contests(self,aid):
