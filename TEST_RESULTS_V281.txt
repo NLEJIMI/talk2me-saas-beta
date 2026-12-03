@@ -1,0 +1,6 @@
+Python unittest: 57/57 passed.
+Creator desktop: groups, tabs, widget filtering and saving, account navigation OK.
+Member mobile: top-bar join, community switching, viewport OK.
+Creator mobile: widget gallery and viewport OK; zero JS exceptions.
+node --check ui.js: passed.
+Local API bridge; not deployed to Railway. Earlier optional UI tests not revalidated.

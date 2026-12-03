@@ -123,6 +123,7 @@ class Platform:
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
             if c.execute('SELECT kind FROM accounts WHERE id=?',(aid,)).fetchone()['kind']!='creator': raise Problem(403,'Creator account required')
+            if c.execute("SELECT 1 FROM memberships WHERE account_id=? AND role='owner' LIMIT 1",(aid,)).fetchone(): raise Problem(409,'Creator plan includes one community')
             try:c.execute('INSERT INTO communities VALUES(?,?,?,?)',(tid,slug,name,now()))
             except sqlite3.IntegrityError:raise Problem(409,'Community address already taken')
             c.execute('INSERT INTO memberships VALUES(?,?,?,?)',(tid,aid,'owner',now()))

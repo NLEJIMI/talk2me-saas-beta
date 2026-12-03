@@ -9,7 +9,16 @@ class SharedTelegramTests(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory();self.origin='https://beta.example';self.webhook='';self.admin=True;self.bot_status='administrator';self.privacy_disabled=True;self.calls=[]
   self.db=ActivityPlatform(Path(self.tmp.name)/'test.sqlite',{'STUDIO_ENCRYPTION_KEY':Fernet.generate_key().decode(),'TELEGRAM_BOT_TOKEN':'456:test_token'},self.fake)
-  self.st,self.owner=self.db.register('creator@example.com','Creator','password-1234567','creator');self.mt,self.member=self.db.register('member@example.com','Member','password-1234567','member');self.tid=self.db.create(self.owner['id'],'Group A','group-a')['id'];self.tid2=self.db.create(self.owner['id'],'Group B','group-b')['id'];self.db.join(self.member['id'],self.db.invite(self.owner['id'],self.tid)['code']);self.a=self.owner['id'];self.m=self.member['id']
+  self.st,self.owner=self.db.register('creator@example.com','Creator','password-1234567','creator');self.mt,self.member=self.db.register('member@example.com','Member','password-1234567','member');self.tid=self.db.create(self.owner['id'],'Group A','group-a')['id'];self.tid2=self.legacy_second_group();self.db.join(self.member['id'],self.db.invite(self.owner['id'],self.tid)['code']);self.a=self.owner['id'];self.m=self.member['id']
+ def legacy_second_group(self):
+  # Existing multi-community account: migration must keep access, but new creation is limited.
+  import uuid
+  tid=uuid.uuid4().hex
+  with self.db.db() as c:
+   c.execute('INSERT INTO communities VALUES(?,?,?,?)',(tid,'group-b','Group B',now()))
+   c.execute('INSERT INTO memberships VALUES(?,?,?,?)',(tid,self.owner['id'],'owner',now()))
+   c.execute('INSERT INTO community_settings(community_id) VALUES(?)',(tid,))
+  return tid
  def tearDown(self):self.tmp.cleanup()
  def fake(self,url,form=None,**kwargs):
   self.calls.append((url,form));method=url.rsplit('/',1)[1]

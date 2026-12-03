@@ -38,7 +38,7 @@ class CommercialPlatform(GrowthPlatform):
             if not r:raise Problem(401,'Sign in required')
             creator=r['kind']=='creator'
             if creator:c.execute("INSERT OR IGNORE INTO commercial_plans VALUES(?,'creator','beta',?)",(aid,now()))
-            return dict(account_id=aid,super_admin=self.is_admin(aid),plan='creator' if creator else 'member',status='beta' if creator else 'free',price_cents=PRICE_CENTS if creator else 0,currency='EUR',interval='month',billing_enabled=False)
+            return dict(account_id=aid,super_admin=self.is_admin(aid),plan='creator' if creator else 'member',status='beta' if creator else 'free',price_cents=PRICE_CENTS if creator else 0,currency='EUR',interval='month',billing_enabled=False,community_limit=1 if creator else 0)
     @staticmethod
     def eligibility(c,tid):
         start=(datetime.datetime.now(datetime.timezone.utc).date()-datetime.timedelta(days=29)).isoformat()

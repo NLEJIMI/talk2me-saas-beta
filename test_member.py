@@ -9,8 +9,8 @@ class MemberProfileTests(unittest.TestCase):
   self.token,self.a=self.db.register('member@example.com','Member A','old-password-1234','member')
   self.other_token,self.b=self.db.register('other@example.com','Member B','other-password-1234','member')
   self.ot,self.owner=self.db.register('owner@example.com','Owner','owner-password-1234','creator')
-  self.tid=self.db.create(self.owner['id'],'Community A','community-a')['id'];self.tid2=self.db.create(self.owner['id'],'Community B','community-b')['id']
-  self.db.join(self.a['id'],self.db.invite(self.owner['id'],self.tid)['code']);self.db.join(self.a['id'],self.db.invite(self.owner['id'],self.tid2)['code'])
+  self.tid=self.db.create(self.owner['id'],'Community A','community-a')['id'];_,self.owner2=self.db.register('owner2@example.com','Owner 2','owner-password-1234','creator');self.tid2=self.db.create(self.owner2['id'],'Community B','community-b')['id']
+  self.db.join(self.a['id'],self.db.invite(self.owner['id'],self.tid)['code']);self.db.join(self.a['id'],self.db.invite(self.owner2['id'],self.tid2)['code'])
   with self.db.db() as c:c.execute('INSERT INTO xp_daily VALUES(?,?,?,?,?,?,?)',(self.tid,self.a['id'],'kick',utc_day(now()),17,17,now()))
   self.app=App(('127.0.0.1',0),self.db,'http://127.0.0.1','beta-code-0123456789012345',False);self.thread=threading.Thread(target=self.app.serve_forever,daemon=True);self.thread.start()
  def tearDown(self):self.app.shutdown();self.app.server_close();self.thread.join();self.tmp.cleanup()
@@ -39,5 +39,5 @@ class MemberProfileTests(unittest.TestCase):
  def test_assets(self):
   for path in ['/','/ui.js','/style.css','/manifest.webmanifest','/app-icon-192.png','/app-icon-512.png','/brand-talk2me.png']:
    self.assertEqual(self.call(path)[0],200,path)
-  self.assertEqual(self.call('/health')[1]['build'],'2.8.0-widgets')
+  self.assertEqual(self.call('/health')[1]['build'],'2.8.1-workspace')
 if __name__=='__main__':unittest.main()
