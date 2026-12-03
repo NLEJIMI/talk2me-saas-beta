@@ -102,7 +102,28 @@ class BetaPlatform(GrowthCompletionPlatform):
         v=super().overview(aid,tid)
         with self.db() as c:
             v['draws']=c.execute('SELECT count(*) FROM live_history WHERE community_id=?',(tid,)).fetchone()[0]
+            from datetime import datetime, timezone, timedelta
+            today=datetime.fromtimestamp(now(),timezone.utc).date()
+            start=(today-timedelta(days=13)).isoformat()
+            month=today.isoformat()[:7]
+            # Owner access was already checked by the parent method. Repeat inside this read transaction.
+            self.require(c,aid,tid,True)
+            daily={r['day']:dict(r) for r in c.execute("SELECT day, SUM(xp) xp, SUM(messages) messages FROM xp_daily WHERE community_id=? AND day>=? AND day<=? AND provider IN ('kick','twitch','discord','telegram','missions') GROUP BY day",(tid,start,today.isoformat()))}
+            v['activity_days']=[{'day':d,'xp':int(daily.get(d,{}).get('xp',0) or 0),'messages':int(daily.get(d,{}).get('messages',0) or 0)} for d in [(today-timedelta(days=i)).isoformat() for i in range(13,-1,-1)]]
+            v['active_members_14d']=c.execute("SELECT COUNT(DISTINCT account_id) FROM xp_daily WHERE community_id=? AND day>=? AND day<=? AND provider IN ('kick','twitch','discord','telegram','missions') AND (xp>0 OR messages>0)",(tid,start,today.isoformat())).fetchone()[0]
+            v['monthly_activity_xp']=c.execute("SELECT COALESCE(SUM(xp),0) FROM xp_daily WHERE community_id=? AND substr(day,1,7)=? AND provider IN ('kick','twitch','discord','telegram','missions')",(tid,month)).fetchone()[0]
+            v['monthly_messages']=c.execute("SELECT COALESCE(SUM(messages),0) FROM xp_daily WHERE community_id=? AND substr(day,1,7)=? AND provider IN ('kick','twitch','discord','telegram')",(tid,month)).fetchone()[0]
+
         return v
+    def upcoming_public_contests(self,aid):
+        from datetime import datetime, timezone, timedelta
+        today=datetime.fromtimestamp(now(),timezone.utc).date()
+        with self.db() as c:
+            rows=c.execute("""SELECT d.* FROM contest_defs d JOIN growth_settings g ON g.community_id=d.community_id AND g.public=1
+              WHERE d.visibility='public' AND d.archived=0 AND d.start_day>? AND d.start_day<=?
+              AND NOT EXISTS(SELECT 1 FROM admin_community_holds h WHERE h.community_id=d.community_id)
+              ORDER BY d.start_day,d.id LIMIT 30""",(today.isoformat(),(today+timedelta(days=30)).isoformat())).fetchall()
+            return [self.contest_view(c,r,aid) for r in rows]
     def backup(self,destination):
         return backup_database(self.path,destination)
     def start_backup_worker(self):
