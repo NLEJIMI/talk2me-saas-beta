@@ -484,6 +484,7 @@ class ActivityPlatform(StudioPlatform):
         sender=body.get('sender') or {};ch=body.get('broadcaster') or {};text=body.get('content','')
         if sender.get('user_id') and ch.get('user_id') and body.get('message_id') and not sender.get('is_anonymous') and isinstance(text,str) and text.strip():
             at=timestamp(body.get('created_at')) or timestamp(ts)
+            if not sender.get('is_bot') and hasattr(self,'live_chat'):self.live_chat(ch['user_id'],sender['user_id'],str(body['message_id']),at,text,sub,sender.get('username') or sender.get('name') or '')
             if text.startswith('!') and not sender.get('is_bot') and hasattr(self,'widget_chat'):self.widget_chat('kick',ch['user_id'],sender['user_id'],str(body['message_id']),at,text,sub)
             elif not text.startswith(('!','/')):self.award('kick',ch['user_id'],sender['user_id'],str(body['message_id']),at,subscription=sub)
     def discord_snapshot(self,client):

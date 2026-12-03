@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS studio_oauth(state_hash TEXT PRIMARY KEY, community_i
 CREATE TABLE IF NOT EXISTS studio_discord_pending(community_id TEXT PRIMARY KEY REFERENCES communities(id) ON DELETE CASCADE, account_id TEXT NOT NULL, session_hash TEXT NOT NULL, secret BLOB NOT NULL, expires INTEGER NOT NULL);
 '''
 PROVIDERS={
- 'kick':('https://id.kick.com/oauth/authorize','https://id.kick.com/oauth/token','user:read channel:read'),
+ 'kick':('https://id.kick.com/oauth/authorize','https://id.kick.com/oauth/token','user:read channel:read chat:write'),
  'discord':('https://discord.com/oauth2/authorize','https://discord.com/api/oauth2/token','identify guilds'),
  'twitch':('https://id.twitch.tv/oauth2/authorize','https://id.twitch.tv/oauth2/token','user:read:chat user:bot channel:bot')}
 class NoRedirect(HTTPRedirectHandler):

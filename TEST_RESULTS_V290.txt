@@ -1,0 +1,7 @@
+TALK2ME V2.9.0
+Python unittest group A: 29 passed
+Python unittest group B: 34 passed (includes six new live tools tests)
+Total: 63 passed
+Node syntax: ui.js, live-reveal.js OK
+Browser API bridge: Desktop switch/settings/giveaway/claim and cases, cards and slots rendering; mobile width OK, no JS exceptions.
+Direct localhost browser navigation blocked by administrator; real OBS, Kick delivery, production CSP and Railway not verified.
