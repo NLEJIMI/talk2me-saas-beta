@@ -86,6 +86,7 @@ class GrowthPlatform(MissionsPlatform):
             return {'xp':xp,'count':len(rows)}
     @staticmethod
     def add_xp(c,tid,aid,provider,xp,t):
+        if c.execute("SELECT 1 FROM admin_account_blocks WHERE account_id=?",(aid,)).fetchone():return
         c.execute('INSERT INTO xp_daily VALUES(?,?,?,?,?,0,?) ON CONFLICT(community_id,account_id,provider,day) DO UPDATE SET xp=xp+excluded.xp,last_at=excluded.last_at',(tid,aid,provider,utc_day(t),xp,t))
     def _last_tick(self,c,r,t):
         if r['status']=='running' and r['deadline']<=t:

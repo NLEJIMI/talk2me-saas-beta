@@ -16,6 +16,7 @@ from live_tools import LivePlatform
 from growth_completion import GrowthCompletionPlatform
 from beta import BetaPlatform,pre_upgrade_backup
 from billing import BillingPlatform
+from trust import TrustPlatform, VERSION
 
 HERE=Path(__file__).parent
 CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/athletic.css?v=2135"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/"><img src="/brand-talk2me.png" alt="TALK2ME" width="172" height="58"></a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
@@ -157,7 +158,11 @@ class Handler(BaseHTTPRequestHandler):
             if not post and path in ('/','/ui.js','/style.css','/athletic.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css','/athletic.css':'athletic.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css','/athletic.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path in ('/trust','/trust.js','/trust.css'):
+                name='trust.html' if path=='/trust' else path[1:];ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
+                return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
+            if not post and path=='/api/trust/contact' and isinstance(db,TrustPlatform):return self.output(200,db.trust_contact)
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.14.0-privacy-trust' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
@@ -180,12 +185,32 @@ class Handler(BaseHTTPRequestHandler):
                 if path.endswith('register'):
                     code=data.get('beta_code');
                     if not isinstance(code,str) or not hmac.compare_digest(code,self.server.signup_code):raise Problem(403,'Beta invitation required')
-                    t,a=db.register(data.get('email'),data.get('name'),data.get('password'),data.get('kind'),data.get('community_name'))
+                    args=(data.get('email'),data.get('name'),data.get('password'),data.get('kind'),data.get('community_name'))
+                    if isinstance(db,TrustPlatform):
+                        if data.get('terms_version')!=VERSION:raise Problem(400,'Accept the current beta terms and acknowledge the privacy notice')
+                        t,a=db.register(*args,terms_version=VERSION)
+                    else:t,a=db.register(*args)
                 else:t,a=db.login(data.get('email'),data.get('password'))
                 return self.output(200,a,cookie=t)
             if post and path=='/api/logout':db.logout(self.token());return self.output(200,{'ok':True},cookie='')
             if not path.startswith('/api/'):raise Problem(404,'Not found')
             a=db.account(self.token());aid=a['id'];self.server.rate(('account',aid),180)
+            if isinstance(db,TrustPlatform):
+                if path=='/api/trust/status' and not post:return self.output(200,db.trust_status(aid))
+                if path=='/api/trust/targets' and not post:return self.output(200,db.trust_targets(aid))
+                if path=='/api/trust/accept' and post:return self.output(200,db.trust_accept(aid,data.get('version')))
+                if path=='/api/trust/request' and post:
+                    self.server.rate(('trust-request',aid),10);return self.output(200,db.trust_case(aid,data))
+                if path=='/api/trust/export' and post:
+                    self.server.rate(('trust-export',aid),5);return self.output(200,db.trust_export(aid,data.get('password')))
+                if path=='/api/trust/mfa' and not post:return self.output(200,db.trust_mfa_state(aid,self.token()))
+                if path=='/api/trust/mfa' and post:
+                    self.server.rate(('trust-mfa',aid),5);return self.output(200,db.trust_mfa_verify(aid,self.token(),data.get('code')))
+                if path.startswith('/api/super-admin/') or path=='/api/commercial/admin':db.trust_admin_gate(aid,self.token())
+                if path=='/api/super-admin/trust':
+                    try:page=int(parse_qs(urlsplit(self.path).query).get('page',['1'])[0])
+                    except ValueError:raise Problem(400,'Invalid page')
+                    return self.output(200,db.trust_admin(aid,data if post else None,page))
             if isinstance(db,BillingPlatform):
                 if path=='/api/billing/status' and not post:return self.output(200,db.billing_status(aid))
                 if post and path in ('/api/billing/checkout','/api/billing/portal','/api/billing/refresh'):
@@ -313,7 +338,7 @@ def main():
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
     path=root/'talk2me-beta.sqlite3';snapshot=pre_upgrade_backup(path)
     if snapshot:print('Pre-upgrade database snapshot saved',flush=True)
-    db=BillingPlatform(path);db.start_billing_worker();db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.13.7 listening on port {port}',flush=True)
+    db=TrustPlatform(path);db.start_billing_worker();db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
+    print(f'TALK2ME 2.14.0 listening on port {port}',flush=True)
     app=App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local);app.start_monitor();app.serve_forever()
 if __name__=='__main__':main()

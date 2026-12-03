@@ -346,7 +346,7 @@ class ActivityPlatform(StudioPlatform):
             if now()-self.last_prune>3600:
                 c.execute('DELETE FROM xp_events WHERE created<?',(now()-86400*2,));self.last_prune=now()
             c.execute('UPDATE xp_sources SET last_event=?,status=? WHERE community_id=? AND provider=?',(now(),'Receiving events',tid,p))
-            r=c.execute('SELECT i.account_id FROM xp_identity i JOIN memberships m ON m.account_id=i.account_id WHERE i.provider=? AND i.external_id=? AND m.community_id=?',(p,str(uid),tid)).fetchone()
+            r=c.execute('SELECT i.account_id FROM xp_identity i JOIN memberships m ON m.account_id=i.account_id WHERE i.provider=? AND i.external_id=? AND m.community_id=? AND NOT EXISTS(SELECT 1 FROM admin_account_blocks b WHERE b.account_id=i.account_id)',(p,str(uid),tid)).fetchone()
             if not r:return 0
             aid=r['account_id']
             if not c.execute('INSERT OR IGNORE INTO xp_events VALUES(?,?,?,?)',(tid,p,event,now())).rowcount:return 0

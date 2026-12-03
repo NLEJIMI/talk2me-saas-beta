@@ -56,7 +56,7 @@ class Platform:
         try:
             with c: yield c
         finally: c.close()
-    def register(self,email,name,password,kind,community_name=None):
+    def register(self,email,name,password,kind,community_name=None,terms_version=None):
         email=clean(email,5,254,'email').lower(); name=clean(name,2,60,'name')
         if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email): raise Problem(400,'Invalid email')
         if kind not in ('creator','member'): raise Problem(400,'Invalid account type')
@@ -70,6 +70,7 @@ class Platform:
             if gate is not None and not gate[0]:raise Problem(403,'Beta registration is currently closed for this account type')
             try: c.execute('INSERT INTO accounts VALUES(?,?,?,?,?,?,?)',(aid,email,name,kind,salt,hashed,now()))
             except sqlite3.IntegrityError: raise Problem(409,'Registration unavailable')
+            if terms_version is not None:c.execute("INSERT INTO trust_acceptance VALUES(?,?,?)",(aid,terms_version,now()))
             if community_name:
                 tid=uuid.uuid4().hex;slug=re.sub(r'[^a-z0-9]+','-',community_name.lower()).strip('-')[:28].strip('-') or 'community'
                 slug=slug+'-'+tid[:10]
@@ -143,6 +144,7 @@ class Platform:
         return self.community(aid,tid)
     @staticmethod
     def require(c,aid,tid,owner=False):
+        if c.execute('SELECT 1 FROM admin_account_blocks WHERE account_id=?',(aid,)).fetchone():raise Problem(403,'Account access suspended')
         r=c.execute('SELECT role FROM memberships WHERE account_id=? AND community_id=?',(aid,tid)).fetchone()
         if not r:raise Problem(404,'Community not found')
         if owner and r['role']!='owner':raise Problem(403,'Community owner required')

@@ -239,3 +239,6 @@ body.member-mode .dashboard-main .member-stat strong{overflow-wrap:anywhere;}
  body.member-mode .member-heading{gap:8px;flex-wrap:wrap;}
  body.member-mode .member-heading h2{font-size:clamp(20px,5.5vw,26px);}
 }
+
+/* Trust: checkbox is an inline control. */
+#register .trust-accept{display:block;line-height:1.55;font-size:13px;}#register .trust-accept input{width:auto;min-width:0;display:inline-block;margin-right:6px;}#register .trust-accept a{color:#82c9ff;text-decoration:underline;}
