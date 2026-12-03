@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS xp_rules(community_id TEXT NOT NULL REFERENCES commun
 CREATE TABLE IF NOT EXISTS xp_sources(community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,provider TEXT NOT NULL,external_id TEXT NOT NULL,secret BLOB NOT NULL,enabled INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'Disabled',subscription TEXT NOT NULL DEFAULT '',last_event INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(community_id,provider));
 CREATE TABLE IF NOT EXISTS xp_events(community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,provider TEXT NOT NULL,event_id TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(community_id,provider,event_id));
 CREATE TABLE IF NOT EXISTS xp_daily(community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,provider TEXT NOT NULL,day TEXT NOT NULL,xp INTEGER NOT NULL,messages INTEGER NOT NULL,last_at INTEGER NOT NULL,PRIMARY KEY(community_id,account_id,provider,day));
+CREATE TABLE IF NOT EXISTS tg_group_pending(community_id TEXT PRIMARY KEY REFERENCES communities(id) ON DELETE CASCADE, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, session_hash TEXT NOT NULL, code_hash TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL, bot_id TEXT NOT NULL, chat_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', telegram_user TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS xp_daily_month ON xp_daily(community_id,day,account_id);
 CREATE INDEX IF NOT EXISTS xp_events_time ON xp_events(created);
 '''
@@ -103,6 +104,16 @@ class ActivityPlatform(StudioPlatform):
         return finish('Discord membership check unavailable (HTTP '+str(code)+')')
     def connections(self,aid,tid,session=''):
         result=super().connections(aid,tid,session)
+        telegram=next(p for p in result['providers'] if p['provider']=='telegram')
+        telegram['configured']=bool(self.vault and self.config.get('TELEGRAM_BOT_TOKEN'))
+        with self.db() as c:
+            r=c.execute("SELECT secret FROM studio_connections WHERE community_id=? AND provider='telegram'",(tid,)).fetchone()
+            if r:telegram['legacy']=not self.unseal(tid,'telegram',r['secret']).get('shared') if self.vault else True
+            pending=c.execute('SELECT chat_id,title,expires FROM tg_group_pending WHERE community_id=? AND account_id=? AND session_hash=? AND expires>?',(tid,aid,digest(session),now())).fetchone()
+            if pending:telegram['pending']={'selected':bool(pending['chat_id']),'title':pending['title'],'expires':pending['expires']}
+        with self.db() as c:
+            sources={r['provider']:dict(r) for r in c.execute('SELECT provider,enabled,status,last_event FROM xp_sources WHERE community_id=?',(tid,))}
+        for p in result['providers']:p['activity']=sources.get(p['provider'],{'enabled':0,'status':'Not activated','last_event':0})
         discord=next(p for p in result['providers'] if p['provider']=='discord')
         if discord.get('external_id'):
             with self.db() as c:
@@ -132,7 +143,8 @@ class ActivityPlatform(StudioPlatform):
             with self.discord_check_lock:self.discord_checks={k:v for k,v in self.discord_checks.items() if k[0]!=tid}
         with self.db() as c:
             c.execute("UPDATE xp_sources SET enabled=0,status='Disconnected' WHERE community_id=? AND provider=?",(tid,provider))
-            if provider=='telegram':c.execute('DELETE FROM xp_tg_codes WHERE community_id=?',(tid,))
+            if provider=='telegram':
+                c.execute('DELETE FROM xp_tg_codes WHERE community_id=?',(tid,));c.execute('DELETE FROM tg_group_pending WHERE community_id=?',(tid,))
         return result
     def identities(self,aid,tid):
         with self.db() as c:
@@ -186,12 +198,90 @@ class ActivityPlatform(StudioPlatform):
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid);self.save_identity(c,aid,p,uid,label)
         return tid
+    def shared_tg(self,method,form=None):
+        token=self.config.get('TELEGRAM_BOT_TOKEN','')
+        if not self.vault or not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token):raise Problem(503,'Telegram is not configured by TALK2ME yet')
+        v=self.request('https://api.telegram.org/bot'+token+'/'+method,form=form or {})
+        if not v.get('ok') or 'result' not in v:raise Problem(502,'Telegram could not verify the connection. Please retry.')
+        return v['result']
+    def shared_tg_key(self):
+        token=self.config.get('TELEGRAM_BOT_TOKEN','')
+        if not token:raise Problem(503,'Telegram unavailable')
+        return hmac.new(token.encode(),b'TALK2ME shared Telegram webhook v1',hashlib.sha256).hexdigest()
+    def shared_tg_setup(self,origin):
+        bot=self.shared_tg('getMe');uid=external_id(bot.get('id'));username=bot.get('username','')
+        if not bot.get('is_bot') or not re.fullmatch(r'[A-Za-z0-9_]{5,64}',username):raise Problem(502,'Telegram bot identity unavailable')
+        with self.source_lock:
+            with self.db() as c:
+                for r in c.execute("SELECT community_id,secret FROM studio_connections WHERE provider='telegram'"):
+                    old=self.unseal(r['community_id'],'telegram',r['secret'])
+                    if not old.get('shared') and old.get('bot_id')==uid and old.get('token')==self.config.get('TELEGRAM_BOT_TOKEN'):raise Problem(409,'Use a separate TALK2ME platform bot, not an existing community bot')
+            cb=origin+'/hooks/telegram/shared';info=self.shared_tg('getWebhookInfo')
+            if info.get('url') not in ('',None,cb):raise Problem(409,'The platform bot already has a different webhook. No changes were made.')
+            if self.shared_tg('setWebhook',{'url':cb,'secret_token':self.shared_tg_key(),'allowed_updates':'["message"]','drop_pending_updates':'false'}) is not True:raise Problem(502,'Telegram webhook setup failed')
+        return uid,username
+    def telegram_group_start(self,aid,tid,session,origin):
+        with self.db() as c:self.require(c,aid,tid,True)
+        bot,username=self.shared_tg_setup(origin);code='g_'+secrets.token_urlsafe(24)
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
+            c.execute('DELETE FROM tg_group_pending WHERE expires<=? OR community_id=?',(now(),tid))
+            c.execute('INSERT INTO tg_group_pending(community_id,account_id,session_hash,code_hash,expires,bot_id) VALUES(?,?,?,?,?,?)',(tid,aid,digest(session),digest(code),now()+600,bot))
+        return {'url':'https://t.me/'+username+'?'+urlencode({'startgroup':code,'admin':'manage_chat'}),'expires_in':600}
+    def telegram_group_cancel(self,aid,tid,session):
+        with self.db() as c:
+            self.require(c,aid,tid,True);c.execute('DELETE FROM tg_group_pending WHERE community_id=? AND account_id=? AND session_hash=?',(tid,aid,digest(session)))
+        return {'ok':True}
+    def telegram_group_confirm(self,aid,tid,session,origin):
+        with self.db() as c:
+            self.require(c,aid,tid,True);r=c.execute('SELECT * FROM tg_group_pending WHERE community_id=? AND account_id=? AND session_hash=? AND expires>?',(tid,aid,digest(session),now())).fetchone()
+            if not r or not r['chat_id']:raise Problem(409,'Choose your group in Telegram first')
+        bot,_=self.shared_tg_setup(origin)
+        if bot!=r['bot_id']:raise Problem(409,'Telegram bot changed. Connect again.')
+        group=self.shared_tg('getChat',{'chat_id':r['chat_id']})
+        if group.get('type') not in ('group','supergroup') or str(group.get('id'))!=r['chat_id']:raise Problem(409,'Telegram group not found')
+        if self.shared_tg('getChatMember',{'chat_id':r['chat_id'],'user_id':bot}).get('status')!='administrator':raise Problem(409,'Add TALK2ME as a group administrator, then retry.')
+        if self.shared_tg('getChatMember',{'chat_id':r['chat_id'],'user_id':r['telegram_user']}).get('status') not in ('administrator','creator'):raise Problem(403,'Choose a group you administer in Telegram.')
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
+            if not c.execute('SELECT 1 FROM tg_group_pending WHERE code_hash=? AND community_id=? AND account_id=? AND session_hash=? AND chat_id=? AND expires>?',(r['code_hash'],tid,aid,digest(session),r['chat_id'],now())).fetchone():raise Problem(409,'Connection expired. Connect again.')
+            self.save_connection(c,aid,tid,'telegram',r['chat_id'],str(group.get('title') or 'Telegram group')[:100],{'shared':True,'bot_id':bot})
+            c.execute('DELETE FROM tg_group_pending WHERE community_id=?',(tid,))
+            # Enable tracking in the same transaction; separate Pause is still available.
+            sec=self.seal(tid,'xp-telegram',{'key':secrets.token_urlsafe(32)})
+            c.execute("INSERT INTO xp_sources VALUES(?,?,?,?,1,'Waiting for first event','shared',0) ON CONFLICT(community_id,provider) DO UPDATE SET external_id=excluded.external_id,secret=excluded.secret,enabled=1,status=excluded.status,subscription='shared',last_event=0",(tid,'telegram',r['chat_id'],sec))
+        return {'ok':True}
+    def shared_telegram_hook(self,headers,body):
+        if not hmac.compare_digest(headers.get('X-Telegram-Bot-Api-Secret-Token',''),self.shared_tg_key()):raise Problem(403,'Invalid webhook signature')
+        m=body.get('message') or {};u=m.get('from') or {};chat=m.get('chat') or {};at=timestamp(m.get('date'));text=m.get('text') or ''
+        if u.get('is_bot') or not u.get('id') or not fresh(at) or m.get('sender_chat') or not isinstance(text,str):return
+        uid=external_id(u['id']);chat_id=external_id(chat.get('id'));kind=chat.get('type')
+        match=re.fullmatch(r'/start(?:@[A-Za-z0-9_]+)? (g_[A-Za-z0-9_-]{20,60})',text)
+        if match and kind in ('group','supergroup'):
+            with self.db() as c:
+                c.execute('BEGIN IMMEDIATE');c.execute("UPDATE tg_group_pending SET chat_id=?,title=?,telegram_user=? WHERE code_hash=? AND expires>? AND chat_id=''",(chat_id,str(chat.get('title') or 'Telegram group')[:100],uid,digest(match[1]),now()))
+            return
+        if kind=='private' and uid==chat_id and re.fullmatch(r'/start [A-Za-z0-9_-]{20,100}',text):
+            with self.db() as c:
+                c.execute('BEGIN IMMEDIATE');code=c.execute('SELECT * FROM xp_tg_codes WHERE code_hash=? AND expires>?',(digest(text.split()[1]),now())).fetchone()
+                if not code:return
+                tid=code['community_id'];r=c.execute("SELECT s.secret FROM studio_connections s JOIN xp_sources x USING(community_id,provider) WHERE s.community_id=? AND s.provider='telegram' AND x.enabled=1 AND x.external_id=s.external_id AND x.subscription='shared'",(tid,)).fetchone()
+                if not r or not self.unseal(tid,'telegram',r['secret']).get('shared'):return
+                self.require(c,code['account_id'],tid);self.save_identity(c,code['account_id'],'telegram',uid,u.get('username') or u.get('first_name') or 'Telegram user');c.execute('DELETE FROM xp_tg_codes WHERE code_hash=?',(code['code_hash'],))
+            try:self.shared_tg('sendMessage',{'chat_id':uid,'text':'TALK2ME connected. Return to the app.'})
+            except Problem:pass
+            return
+        if kind not in ('group','supergroup') or not text.strip() or text.startswith('/') or m.get('message_id') is None:return
+        with self.db() as c:
+            r=c.execute("SELECT s.community_id,s.secret AS connection_secret,x.secret FROM studio_connections s JOIN xp_sources x USING(community_id,provider) WHERE s.provider='telegram' AND s.external_id=? AND x.external_id=s.external_id AND x.enabled=1 AND x.subscription='shared'",(chat_id,)).fetchone()
+            if not r or not self.unseal(r['community_id'],'telegram',r['connection_secret']).get('shared'):return
+        self.award('telegram',chat_id,uid,str(m['message_id']),at,r['community_id'],subscription='shared',source_secret=r['secret'])
     def telegram_code(self,aid,tid):
         with self.db() as c:
             self.require(c,aid,tid);r=c.execute("SELECT s.secret FROM studio_connections s JOIN xp_sources x USING(community_id,provider) WHERE s.community_id=? AND s.provider='telegram' AND x.enabled=1 AND x.external_id=s.external_id",(tid,)).fetchone()
             if not r:raise Problem(409,'Creator must enable Telegram tracking first')
             bot=self.unseal(tid,'telegram',r['secret'])
-        v=self.request('https://api.telegram.org/bot'+bot['token']+'/getMe',form={});u=v.get('result',{}).get('username','')
+        v={'ok':True,'result':self.shared_tg('getMe')} if bot.get('shared') else self.request('https://api.telegram.org/bot'+bot['token']+'/getMe',form={});u=v.get('result',{}).get('username','')
         if not v.get('ok') or not re.fullmatch(r'[A-Za-z0-9_]{5,64}',u):raise Problem(502,'Telegram bot unavailable')
         code=secrets.token_urlsafe(24)
         with self.db() as c:
@@ -263,12 +353,18 @@ class ActivityPlatform(StudioPlatform):
             try:
                 sub=''
                 if p=='telegram':
-                    bot=self.unseal(tid,p,r['secret']);base='https://api.telegram.org/bot'+bot['token']+'/';cb=origin+'/hooks/telegram/'+tid
-                    info=self.request(base+'getWebhookInfo',form={})
-                    if not info.get('ok'):raise Problem(502,'Telegram webhook check failed')
-                    if info.get('result',{}).get('url') not in ('',None,cb):raise Problem(409,'Bot already has another webhook. Use a dedicated beta bot; no webhook changed.')
-                    v=self.request(base+'setWebhook',form={'url':cb,'secret_token':sec,'allowed_updates':'["message"]','drop_pending_updates':'false'})
-                    if not v.get('ok') or v.get('result') is not True:raise Problem(502,'Telegram webhook setup failed')
+                    bot=self.unseal(tid,p,r['secret'])
+                    if bot.get('shared'):
+                        bot_id,_=self.shared_tg_setup(origin)
+                        if bot_id!=bot.get('bot_id') or self.shared_tg('getChatMember',{'chat_id':ext,'user_id':bot_id}).get('status')!='administrator':raise Problem(409,'Reconnect Telegram and grant the bot group administrator access')
+                        sub='shared'
+                    else:
+                        base='https://api.telegram.org/bot'+bot['token']+'/';cb=origin+'/hooks/telegram/'+tid
+                        info=self.request(base+'getWebhookInfo',form={})
+                        if not info.get('ok'):raise Problem(502,'Telegram webhook check failed')
+                        if info.get('result',{}).get('url') not in ('',None,cb):raise Problem(409,'Bot already has another webhook. Use a dedicated beta bot; no webhook changed.')
+                        v=self.request(base+'setWebhook',form={'url':cb,'secret_token':sec,'allowed_updates':'["message"]','drop_pending_updates':'false'})
+                        if not v.get('ok') or v.get('result') is not True:raise Problem(502,'Telegram webhook setup failed')
                 elif p=='discord':
                     if not self.config.get('DISCORD_BOT_TOKEN'):raise Problem(503,'Set the dedicated DISCORD_BOT_TOKEN and install the bot in the server')
                     if self.discord_state!='Gateway connected' or ext not in self.discord_guild_ids:raise Problem(409,'Discord gateway not ready or bot not installed in this server. Install bot and retry.')
@@ -307,6 +403,7 @@ class ActivityPlatform(StudioPlatform):
             return dict(r),self.unseal(tid,'xp-'+p,r['secret'])['key']
     def telegram_hook(self,tid,headers,body):
         r,key=self.hook_source(tid,'telegram')
+        if self.unseal(tid,'telegram',r['connection_secret']).get('shared'):raise Problem(404,'Source not found')
         if not hmac.compare_digest(headers.get('X-Telegram-Bot-Api-Secret-Token',''),key):raise Problem(403,'Invalid webhook signature')
         if not r['enabled']:return
         m=body.get('message') or {};u=m.get('from') or {};chat=m.get('chat') or {};at=timestamp(m.get('date'));text=m.get('text') or ''

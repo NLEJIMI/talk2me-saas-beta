@@ -60,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
             path=urlsplit(self.path).path; db=self.server.platform; data={}
             if post and path.startswith('/hooks/') and isinstance(db,ActivityPlatform):
                 parts=path.strip('/').split('/')
-                if path!='/hooks/kick' and (len(parts)!=3 or parts[1] not in ('telegram','twitch') or len(parts[2])!=32):raise Problem(404,'Not found')
+                if path not in ('/hooks/kick','/hooks/telegram/shared') and (len(parts)!=3 or parts[1] not in ('telegram','twitch') or len(parts[2])!=32):raise Problem(404,'Not found')
                 try:n=int(self.headers.get('Content-Length','0'))
                 except ValueError:raise Problem(400,'Invalid request')
                 if not 0<n<=131072:raise Problem(400,'Invalid webhook size')
@@ -69,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:raise Problem(400,'Invalid webhook JSON')
                 if not isinstance(payload,dict):raise Problem(400,'Invalid webhook JSON')
                 if path=='/hooks/kick':db.kick_hook(self.headers,raw,payload)
+                elif path=='/hooks/telegram/shared':db.shared_telegram_hook(self.headers,payload)
                 elif parts[1]=='telegram':db.telegram_hook(parts[2],self.headers,payload)
                 else:
                     challenge=db.twitch_hook(parts[2],self.headers,raw,payload)
@@ -100,7 +101,7 @@ class Handler(BaseHTTPRequestHandler):
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.2.5-discord'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.2.6-connections'})
             if post and path in ('/api/register','/api/login'):
                 self.server.rate(('auth',self.client_address[0]),30)
                 if path.endswith('register'):
@@ -122,6 +123,12 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts)>=4 and parts[:2]==['api','communities'] and isinstance(db,StudioPlatform):
                 tid=parts[2];action='/'.join(parts[3:]);query=parse_qs(urlsplit(self.path).query)
                 if isinstance(db,ActivityPlatform):
+                    if post and action=='telegram/start':
+                        self.server.rate(('provider',aid),20);return self.output(200,db.telegram_group_start(aid,tid,self.token(),self.server.origin))
+                    if post and action=='telegram/confirm':
+                        self.server.rate(('provider',aid),20);return self.output(200,db.telegram_group_confirm(aid,tid,self.token(),self.server.origin))
+                    if post and action=='telegram/cancel':return self.output(200,db.telegram_group_cancel(aid,tid,self.token()))
+                    if post and action=='telegram/connect':raise Problem(410,'Use Connect Telegram instead')
                     if post and action=='discord/verify':
                         self.server.rate(('discord-verify',aid),10);return self.output(200,db.discord_verify(aid,tid))
                     if not post and action=='identities':return self.output(200,db.identities(aid,tid))
@@ -170,6 +177,6 @@ def main():
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
     db=ActivityPlatform(root/'talk2me-beta.sqlite3');db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.2.5 listening on port {port}',flush=True)
+    print(f'TALK2ME 2.2.6 listening on port {port}',flush=True)
     App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
 if __name__=='__main__':main()
