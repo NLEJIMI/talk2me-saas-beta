@@ -39,5 +39,5 @@ class MemberProfileTests(unittest.TestCase):
  def test_assets(self):
   for path in ['/','/ui.js','/style.css','/manifest.webmanifest','/app-icon-192.png','/app-icon-512.png','/brand-talk2me.png']:
    self.assertEqual(self.call(path)[0],200,path)
-  self.assertEqual(self.call('/health')[1]['build'],'2.9.0-live-tools')
+  self.assertEqual(self.call('/health')[1]['build'],'2.10.0-growth')
 if __name__=='__main__':unittest.main()

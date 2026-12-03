@@ -1,0 +1,4 @@
+Python: 67/67 (29 + 38), 4 new Growth Completion tests.
+Node: ui.js syntax OK.
+Browser/API bridge: Discover filters, live test data, category persistence, owner analytics, competition permalink unauthenticated + authenticated, join and mobile width. Zero page errors.
+Real provider calls / Railway deployment / old optional browser suite: not run.
