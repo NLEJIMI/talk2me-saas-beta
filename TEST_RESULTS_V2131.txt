@@ -1,0 +1,47 @@
+V2.13.0 reproduction:
+test_01_creator_library_and_stable_tokens (test_widget_billing2131.WidgetBillingIntegration.test_01_creator_library_and_stable_tokens) ... Request error: TypeError
+FAIL
+
+======================================================================
+FAIL: test_01_creator_library_and_stable_tokens (test_widget_billing2131.WidgetBillingIntegration.test_01_creator_library_and_stable_tokens)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/mnt/data/v2131/test_widget_billing2131.py", line 43, in test_01_creator_library_and_stable_tokens
+    status, items = self.widgets(); self.assertEqual(status,200,items)
+                                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: 500 != 200 : {'error': 'Internal server error'}
+
+----------------------------------------------------------------------
+Ran 1 test in 1.459s
+
+FAILED (failures=1)
+
+V2.13.1 targeted tests:
+test_01_creator_library_and_stable_tokens (test_widget_billing2131.WidgetBillingIntegration.test_01_creator_library_and_stable_tokens) ... ok
+test_02_toggle_and_settings_persistence (test_widget_billing2131.WidgetBillingIntegration.test_02_toggle_and_settings_persistence) ... ok
+test_03_member_access_and_isolation (test_widget_billing2131.WidgetBillingIntegration.test_03_member_access_and_isolation) ... ok
+test_04_billing_and_admin_coexist (test_widget_billing2131.WidgetBillingIntegration.test_04_billing_and_admin_coexist) ... ok
+test_01_roles_default (test_billing2130.BillingTest.test_01_roles_default) ... ok
+test_02_checkout_reuse_and_portal (test_billing2130.BillingTest.test_02_checkout_reuse_and_portal) ... ok
+test_03_signature_and_lifecycle (test_billing2130.BillingTest.test_03_signature_and_lifecycle) ... ok
+test_04_failure_access_and_recovery (test_billing2130.BillingTest.test_04_failure_access_and_recovery) ... ok
+test_05_cancel_and_beta_grant (test_billing2130.BillingTest.test_05_cancel_and_beta_grant) ... ok
+test_06_off_mode_and_live_key (test_billing2130.BillingTest.test_06_off_mode_and_live_key) ... ok
+test_blackjack_natural_payout (test_widgets.WidgetTest.test_blackjack_natural_payout) ... ok
+test_blackjack_same_xp_win_and_replay (test_widgets.WidgetTest.test_blackjack_same_xp_win_and_replay) ... ok
+test_cancel_refund_and_disabled (test_widgets.WidgetTest.test_cancel_refund_and_disabled) ... ok
+test_chat_command_replay_and_scope (test_widgets.WidgetTest.test_chat_command_replay_and_scope) ... ok
+test_cross_game_no_overdraft (test_widgets.WidgetTest.test_cross_game_no_overdraft) ... ok
+test_horse_shared_balance_and_sixfold (test_widgets.WidgetTest.test_horse_shared_balance_and_sixfold) ... ok
+test_month_archive_refunds (test_widgets.WidgetTest.test_month_archive_refunds) ... ok
+test_registry_and_disabled_missions (test_widgets.WidgetTest.test_registry_and_disabled_missions) ... ok
+test_01_access (test_super_admin2120.SuperAdminTests.test_01_access) ... ok
+test_02_directory (test_super_admin2120.SuperAdminTests.test_02_directory) ... ok
+test_03_account_controls (test_super_admin2120.SuperAdminTests.test_03_account_controls) ... ok
+test_04_registration (test_super_admin2120.SuperAdminTests.test_04_registration) ... ok
+test_05_community_hold (test_super_admin2120.SuperAdminTests.test_05_community_hold) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 15.167s
+
+OK

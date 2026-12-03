@@ -47,7 +47,7 @@ class BillingPlatform(BetaPlatform):
             with urlopen(req,timeout=12) as res:return json.loads(res.read(2_000_000))
         except (URLError,TimeoutError,ValueError,OSError):raise Problem(503,'Stripe test service unavailable; try again or check configuration')
     @staticmethod
-    def _ensure(c,aid):c.execute('INSERT OR IGNORE INTO billing_accounts(account_id) VALUES(?)',(aid,))
+    def _ensure_billing_account(c,aid):c.execute('INSERT OR IGNORE INTO billing_accounts(account_id) VALUES(?)',(aid,))
     @staticmethod
     def _creator(c,aid):
         a=c.execute('SELECT id,email,kind FROM accounts WHERE id=?',(aid,)).fetchone()
@@ -55,7 +55,7 @@ class BillingPlatform(BetaPlatform):
         return a
     def _get(self,aid):
         with self.db() as c:
-            self._creator(c,aid);self._ensure(c,aid);return dict(c.execute('SELECT * FROM billing_accounts WHERE account_id=?',(aid,)).fetchone())
+            self._creator(c,aid);self._ensure_billing_account(c,aid);return dict(c.execute('SELECT * FROM billing_accounts WHERE account_id=?',(aid,)).fetchone())
     def _paid(self,r):return self.billing_mode=='test' and r['status']=='active' and r['period_end']>now() and r['amount']==PRICE_CENTS
     def billing_status(self,aid):
         r=self._get(aid);paid=self._paid(r);beta=bool(r['beta_access']);return dict(mode=self.billing_mode,beta_access=beta,test_subscription=paid,workspace_write_access=beta or paid or self.is_admin(aid),status=r['status'],period_end=r['period_end'],cancel_at_end=bool(r['cancel_at_end']),has_customer=bool(r['customer']),synced=r['synced'],price_cents=PRICE_CENTS,currency='EUR',interval='month',community_limit=1)
@@ -168,7 +168,7 @@ class BillingPlatform(BetaPlatform):
                 enabled=data.get('enabled')
                 if type(enabled) is not bool or self.is_admin(target):raise Problem(400,'Invalid beta access change')
                 with self.db() as c:
-                    c.execute('BEGIN IMMEDIATE');self._creator(c,target);self._ensure(c,target);c.execute('UPDATE billing_accounts SET beta_access=? WHERE account_id=?',(int(enabled),target));self.commercial_log(c,aid,'billing.beta.'+('grant' if enabled else 'revoke'),target)
+                    c.execute('BEGIN IMMEDIATE');self._creator(c,target);self._ensure_billing_account(c,target);c.execute('UPDATE billing_accounts SET beta_access=? WHERE account_id=?',(int(enabled),target));self.commercial_log(c,aid,'billing.beta.'+('grant' if enabled else 'revoke'),target)
             elif action=='refresh':self.billing_action(target,'refresh','')
             else:raise Problem(400,'Unknown billing administration action')
         with self.db() as c:
