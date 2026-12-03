@@ -8,6 +8,7 @@ from platform_db import Platform,Problem
 from studio import StudioPlatform
 from activity import ActivityPlatform
 from missions import MissionsPlatform
+from growth import GrowthPlatform
 
 HERE=Path(__file__).parent
 CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/"><img src="/brand-talk2me.png" alt="TALK2ME" width="172" height="58"></a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
@@ -84,8 +85,11 @@ class Handler(BaseHTTPRequestHandler):
                 try:data=json.loads(self.rfile.read(n))
                 except Exception:raise Problem(400,'Invalid JSON')
                 if not isinstance(data,dict):raise Problem(400,'Invalid JSON object')
-            if not post and path in ('/overlay.js','/overlay.css'):
+            if not post and path in ('/overlay.js','/overlay.css','/last-overlay.js','/last-overlay.css'):
                 return self.output(200,(HERE/path[1:]).read_bytes(),('text/javascript' if path.endswith('.js') else 'text/css')+'; charset=utf-8')
+            if not post and path.startswith('/last-overlay/') and isinstance(db,GrowthPlatform):
+                db.last_overlay(path.split('/')[-1]);return self.output(200,(HERE/'last-overlay.html').read_bytes(),'text/html; charset=utf-8')
+            if not post and path.startswith('/public/last-overlay/') and isinstance(db,GrowthPlatform):return self.output(200,db.last_overlay(path.split('/')[-1]))
             if not post and path.startswith('/overlay/'):
                 token=path.split('/')[-1];db.overlay(token);return self.output(200,(HERE/'overlay.html').read_bytes(),'text/html; charset=utf-8')
             if not post and path.startswith('/public/overlay/'):
@@ -104,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.4.0-missions'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.5.0-workspace'})
             if post and path in ('/api/register','/api/login'):
                 self.server.rate(('auth',self.client_address[0]),30)
                 if path.endswith('register'):
@@ -125,11 +129,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.rate(('password',aid),8)
                 return self.output(200,db.change_password(aid,self.token(),data.get('current_password'),data.get('new_password')))
             if not post and path=='/api/public-contests' and isinstance(db,MissionsPlatform):return self.output(200,db.public_contests(aid))
+            if isinstance(db,GrowthPlatform):
+                if not post and path=='/api/hub':return self.output(200,db.hub(aid))
+                if not post and path=='/api/discover':return self.output(200,db.discover(aid))
+                if post and path=='/api/join-public':return self.output(200,db.join_public(aid,data.get('id')))
+                if post and path=='/api/join-referral':return self.output(200,db.join_referral(aid,data.get('code')))
             if path=='/api/communities':return self.output(200,db.create(aid,data.get('name'),data.get('slug')) if post else db.list_communities(aid))
             if post and path=='/api/join':return self.output(200,db.join(aid,data.get('code')))
             parts=path.strip('/').split('/')
             if len(parts)>=4 and parts[:2]==['api','communities'] and isinstance(db,StudioPlatform):
                 tid=parts[2];action='/'.join(parts[3:]);query=parse_qs(urlsplit(self.path).query)
+                if isinstance(db,GrowthPlatform):
+                    if not post and action=='xp/all-time':return self.output(200,db.all_time(aid,tid))
+                    if action=='growth':return self.output(200,db.growth_settings(aid,tid,data if post else None))
+                    if not post and action=='referral':return self.output(200,db.referral(aid,tid))
+                    if post and action=='referral/claim':return self.output(200,db.claim_referrals(aid,tid))
+                    if action=='last-button':return self.output(200,db.last_button(aid,tid,data if post else None))
                 if isinstance(db,MissionsPlatform):
                     if action=='missions':
                         return self.output(200,db.mission_create(aid,tid,data) if post else db.mission_list(aid,tid,query.get('owner',['0'])[0]=='1'))
@@ -195,7 +210,7 @@ def main():
         mountinfo=Path('/proc/self/mountinfo')
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
-    db=MissionsPlatform(root/'talk2me-beta.sqlite3');db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.4.0 listening on port {port}',flush=True)
+    db=GrowthPlatform(root/'talk2me-beta.sqlite3');db.start_discord();port=int(os.getenv('PORT','8000'))
+    print(f'TALK2ME 2.5.0 listening on port {port}',flush=True)
     App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
 if __name__=='__main__':main()

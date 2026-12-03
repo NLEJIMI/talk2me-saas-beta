@@ -1,0 +1,14 @@
+......................................
+----------------------------------------------------------------------
+Ran 38 tests in 14.570s
+
+OK
+
+desktop ok
+widget ok
+discover ok
+mobile ok
+PASS: landing, sign-in error, registration dialog role, real HTTP login, member hub, dashboard, widget press, discovery join, cross-community isolation, mobile, owner widgets/OBS and growth settings.
+
+JS syntax: ui.js and last-overlay.js passed. Python syntax: growth.py and server.py passed.
+External platform live tests and Railway build not run.
