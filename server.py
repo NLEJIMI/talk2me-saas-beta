@@ -10,6 +10,7 @@ from activity import ActivityPlatform
 from missions import MissionsPlatform
 from growth import GrowthPlatform
 from commercial import CommercialPlatform
+from core import CorePlatform
 
 HERE=Path(__file__).parent
 CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/"><img src="/brand-talk2me.png" alt="TALK2ME" width="172" height="58"></a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
@@ -82,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get('Origin')!=self.server.origin or self.headers.get('Content-Type','').split(';')[0]!='application/json':raise Problem(403,'Request origin or content type rejected')
                 try:n=int(self.headers.get('Content-Length','0'))
                 except ValueError:raise Problem(400,'Invalid request')
-                if not 0<n<=(1_450_000 if path.endswith(('/image/logo','/image/banner')) else 131072 if path.endswith('/rewards') else 32768):raise Problem(400,'Invalid request size')
+                if not 0<n<=(1_450_000 if path.endswith(('/image/logo','/image/banner','/content')) else 131072 if path.endswith('/rewards') else 32768):raise Problem(400,'Invalid request size')
                 try:data=json.loads(self.rfile.read(n))
                 except Exception:raise Problem(400,'Invalid JSON')
                 if not isinstance(data,dict):raise Problem(400,'Invalid JSON object')
@@ -106,21 +107,36 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(303);self.send_header('Location',location);self.send_header('Cache-Control','no-store');self.send_header('Referrer-Policy','no-referrer');self.end_headers();return
             if not post and path in ('/manifest.webmanifest','/app-icon-192.png','/app-icon-512.png','/brand-talk2me.png'):
                 return self.output(200,(HERE/path[1:]).read_bytes(),'application/manifest+json' if path.endswith('.webmanifest') else 'image/png')
+            if not post and path=='/sw.js':return self.output(200,(HERE/'sw.js').read_bytes(),'text/javascript; charset=utf-8')
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.6.0-commercial'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.7.0-core'})
+            if isinstance(db,CorePlatform):
+                if not post and path.startswith('/api/public-community/'):
+                    parts=path.strip('/').split('/')
+                    if len(parts)==3:return self.output(200,db.public_community(parts[2]))
+                    if len(parts)==4:return self.output(200,db.public_image(parts[2],parts[3]),'image/png' if parts[3]=='logo' else 'image/jpeg')
+                if post and path in ('/api/auth/reset-request','/api/auth/reset','/api/auth/verify'):
+                    self.server.rate(('mail',self.client_address[0]),8)
+                    if path.endswith('reset-request'):return self.output(200,db.request_mail(data.get('email'),'reset',self.server.origin))
+                    if path.endswith('/reset'):return self.output(200,db.consume_mail(data.get('token'),'reset',data.get('password')),cookie='')
+                    return self.output(200,db.consume_mail(data.get('token'),'verify'))
             if post and path in ('/api/register','/api/login'):
                 self.server.rate(('auth',self.client_address[0]),30)
                 if path.endswith('register'):
                     code=data.get('beta_code');
                     if not isinstance(code,str) or not hmac.compare_digest(code,self.server.signup_code):raise Problem(403,'Beta invitation required')
-                    t,a=db.register(data.get('email'),data.get('name'),data.get('password'),data.get('kind'))
+                    t,a=db.register(data.get('email'),data.get('name'),data.get('password'),data.get('kind'),data.get('community_name'))
                 else:t,a=db.login(data.get('email'),data.get('password'))
                 return self.output(200,a,cookie=t)
             if post and path=='/api/logout':db.logout(self.token());return self.output(200,{'ok':True},cookie='')
             if not path.startswith('/api/'):raise Problem(404,'Not found')
             a=db.account(self.token());aid=a['id'];self.server.rate(('account',aid),180)
+            if isinstance(db,CorePlatform) and path=='/api/email-status':
+                if post:
+                    self.server.rate(('verify',aid),5);db.request_mail(a['email'],'verify',self.server.origin,aid)
+                return self.output(200,db.email_status(aid))
             if post and path=='/api/oauth/complete':
                 self.server.rate(('provider',aid),20)
                 return self.output(200,{'location':self.complete_oauth(aid,data.get('provider'),data.get('state'),data.get('code'),data.get('cancelled') is True)})
@@ -143,6 +159,12 @@ class Handler(BaseHTTPRequestHandler):
             parts=path.strip('/').split('/')
             if len(parts)>=4 and parts[:2]==['api','communities'] and isinstance(db,StudioPlatform):
                 tid=parts[2];action='/'.join(parts[3:]);query=parse_qs(urlsplit(self.path).query)
+                if isinstance(db,CorePlatform):
+                    if action=='ranking-prizes':return self.output(200,db.ranking_prizes(aid,tid,data if post else None))
+                    if action=='notices':return self.output(200,db.notices(aid,tid,data if post else None))
+                    if action=='content':return self.output(200,db.content(aid,tid,data if post else None))
+                    if action=='fields':return self.output(200,db.fields(aid,tid,data if post else None))
+                    if not post and action.startswith('banner-image/'):return self.output(200,db.banner_image(aid,tid,action.split('/')[-1]),'image/jpeg')
                 if isinstance(db,CommercialPlatform) and action=='sponsors':return self.output(200,db.sponsors(aid,tid,data if post else None))
                 if isinstance(db,GrowthPlatform):
                     if not post and action=='xp/all-time':return self.output(200,db.all_time(aid,tid))
@@ -215,7 +237,7 @@ def main():
         mountinfo=Path('/proc/self/mountinfo')
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
-    db=CommercialPlatform(root/'talk2me-beta.sqlite3');db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.6.0 listening on port {port}',flush=True)
+    db=CorePlatform(root/'talk2me-beta.sqlite3');db.start_archiver();db.start_discord();port=int(os.getenv('PORT','8000'))
+    print(f'TALK2ME 2.7.0 listening on port {port}',flush=True)
     App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
 if __name__=='__main__':main()

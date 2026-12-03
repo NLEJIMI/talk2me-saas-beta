@@ -53,15 +53,24 @@ class Platform:
         try:
             with c: yield c
         finally: c.close()
-    def register(self,email,name,password,kind):
+    def register(self,email,name,password,kind,community_name=None):
         email=clean(email,5,254,'email').lower(); name=clean(name,2,60,'name')
         if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email): raise Problem(400,'Invalid email')
         if kind not in ('creator','member'): raise Problem(400,'Invalid account type')
         if not isinstance(password,str) or not 12<=len(password)<=128: raise Problem(400,'Password must be 12–128 characters')
+        community_name=clean(community_name,2,80,'community name') if community_name else None
+        if community_name and kind!='creator':raise Problem(400,'Creator account required')
         salt=secrets.token_bytes(16); hashed=password_hash(password,salt); aid=uuid.uuid4().hex
         with self.db() as c:
             try: c.execute('INSERT INTO accounts VALUES(?,?,?,?,?,?,?)',(aid,email,name,kind,salt,hashed,now()))
             except sqlite3.IntegrityError: raise Problem(409,'Registration unavailable')
+            if community_name:
+                tid=uuid.uuid4().hex;slug=re.sub(r'[^a-z0-9]+','-',community_name.lower()).strip('-')[:28].strip('-') or 'community'
+                slug=slug+'-'+tid[:10]
+                c.execute('INSERT INTO communities VALUES(?,?,?,?)',(tid,slug,community_name,now()))
+                c.execute('INSERT INTO memberships VALUES(?,?,?,?)',(tid,aid,'owner',now()))
+                c.execute('INSERT INTO community_settings(community_id) VALUES(?)',(tid,))
+                self.audit(c,tid,aid,'community.create')
         return self.login(email,password)
     def login(self,email,password):
         if not isinstance(email,str) or not isinstance(password,str) or len(email)>254 or len(password)>128: raise Problem(401,'Invalid credentials')
@@ -103,6 +112,7 @@ class Platform:
             salt=secrets.token_bytes(16)
             c.execute('UPDATE accounts SET salt=?,password_hash=? WHERE id=?',(salt,password_hash(new_password,salt),aid))
             c.execute('DELETE FROM sessions WHERE account_id=? AND token_hash<>?',(aid,digest(token)))
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='core_mail_tokens'").fetchone():c.execute("DELETE FROM core_mail_tokens WHERE account_id=? AND purpose='reset'",(aid,))
         return {'ok':True}
     def list_communities(self,aid):
         with self.db() as c:return [dict(r) for r in c.execute('SELECT t.id,t.slug,t.name,m.role FROM memberships m JOIN communities t ON t.id=m.community_id WHERE m.account_id=? ORDER BY t.name',(aid,))]

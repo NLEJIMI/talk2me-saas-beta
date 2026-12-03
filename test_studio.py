@@ -39,7 +39,7 @@ class StudioTests(unittest.TestCase):
  def p(self,tid,action=''):return '/api/communities/'+tid+('/'+action if action else '')
  def test_01_migration(self):
   self.assertEqual(self.call('/api/me',token=self.at)[1]['name'],'Owner');v=self.call(self.p(self.ca),token=self.mt)[1];self.assertEqual((v['color'],v['description'],v['role']),('#42AA11','Original description','member'));self.assertEqual(len(self.call('/api/communities',token=self.mt)[1]),1)
-  self.assertEqual(self.call('/health')[1]['build'],'2.6.0-commercial')
+  self.assertEqual(self.call('/health')[1]['build'],'2.7.0-core')
  def test_02_brand_image_rewards(self):
   p=self.p(self.ca,'brand');data={'name':'Floto v2','tagline':'Hello','description':'Private brand','color':'#0099ff'}
   self.assertEqual(self.call(p,data,self.mt)[0],403);self.assertEqual(self.call(p,data,self.bt)[0],404);self.assertEqual(self.call(p,data,self.at)[0],200)

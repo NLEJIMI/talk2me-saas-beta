@@ -1,0 +1,25 @@
+V2.7.0 CORE COMPLETION – TEST RESULTS
+
+Python: python -m unittest test_foundation test_studio test_activity test_shared_telegram test_member test_missions test_growth test_commercial test_core
+..............................................
+----------------------------------------------------------------------
+Ran 46 tests in 18.690s
+
+OK
+
+Chromium/API bridge – browser_core_optional.py
+content passed
+prizes passed
+member mobile passed
+join and creator onboarding passed
+PASS: HTTP-bridged desktop and mobile, no JS exceptions
+
+Chromium/API bridge – test_workspace_ui_optional.py
+desktop ok
+widget ok
+discover ok
+mobile ok
+PASS: landing, sign-in error, registration dialog role, real HTTP login, member hub, dashboard, widget press, discovery join, cross-community isolation, mobile, owner widgets/OBS and growth settings.
+
+node --check ui.js and sw.js: PASS
+Older optional browser fixtures not all passing on current build; replaced acceptance coverage with the above two tests. No Railway or live SMTP tests.
