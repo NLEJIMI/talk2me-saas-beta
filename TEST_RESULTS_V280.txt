@@ -1,0 +1,16 @@
+TALK2ME V2.8.0 – Widget Engine & Migration
+
+......................................................
+----------------------------------------------------------------------
+Ran 54 tests in 27.215s
+
+OK
+
+Chromium/HTTP API bridge:
+creator settings passed
+member game passed
+blackjack overlay passed
+horse and OBS passed; no JS exceptions
+
+Node syntax checks: PASS.
+Direct browser loopback blocked; previous optional fixtures not all passing; no Railway or live OBS/provider tests.

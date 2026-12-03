@@ -69,6 +69,8 @@ class MissionsPlatform(ActivityPlatform):
             count=c.execute("SELECT count(*) FROM mission_claims a JOIN mission_defs d ON d.id=a.mission_id WHERE d.community_id=? AND strftime('%Y-%m',a.created,'unixepoch')=?",(tid,m)).fetchone()[0]
         return out+[dict(provider='missions',xp=row['xp'],members=row['members'],messages=0,completions=count)]
 
+    def mission_widget_enabled(self,c,tid,kind):return True
+
     def mission_list(self,aid,tid,owner=False):
         today=utc_day(now())
         with self.db() as c:
@@ -76,6 +78,7 @@ class MissionsPlatform(ActivityPlatform):
             rows=c.execute('SELECT * FROM mission_defs WHERE community_id=? '+('' if owner else 'AND archived=0 AND start_day<=? AND end_day>=?')+' ORDER BY created DESC,id LIMIT 200',(tid,) if owner else (tid,today,today)).fetchall()
             out=[]
             for r in rows:
+                if not owner and not self.mission_widget_enabled(c,tid,r['kind']):continue
                 p=period(r,today);claim=c.execute('SELECT choice,xp FROM mission_claims WHERE mission_id=? AND account_id=? AND period=?',(r['id'],aid,p)).fetchone()
                 if not claim and not owner and r['kind']!='custom':
                     claim=c.execute('SELECT a.choice,a.xp FROM mission_claims a JOIN mission_defs m ON m.id=a.mission_id WHERE m.community_id=? AND m.kind=? AND a.account_id=? AND a.period=?',(tid,r['kind'],aid,p)).fetchone()
@@ -122,6 +125,7 @@ class MissionsPlatform(ActivityPlatform):
             r=c.execute('SELECT * FROM mission_defs WHERE id=? AND community_id=?',(mid,tid)).fetchone()
             if not r or not active(r,today):raise Problem(404,'Mission not available')
             p=period(r,today);kind=r['kind']
+            if not self.mission_widget_enabled(c,tid,kind):raise Problem(409,'Mission widget disabled')
             if c.execute('SELECT 1 FROM mission_claims WHERE mission_id=? AND account_id=? AND period=?',(mid,aid,p)).fetchone():raise Problem(409,'Already completed')
             # Replacing/archiving a standard mission cannot create a second claim in the same period.
             if kind!='custom' and c.execute('SELECT 1 FROM mission_claims a JOIN mission_defs m ON m.id=a.mission_id WHERE m.community_id=? AND m.kind=? AND a.account_id=? AND a.period=?',(tid,kind,aid,p)).fetchone():raise Problem(409,'Already completed this mission type for the period')

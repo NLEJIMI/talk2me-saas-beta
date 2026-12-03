@@ -1,0 +1,24 @@
+# TALK2ME V2.8.0 – Widget Engine & Migration
+
+Päivitys V2.7.0 Core Completion -versiosta. Pura ZIP ja kopioi PAIVITYS-kansion sisältö nykyiseen SaaS-repositoryyn. Älä korvaa vanhaa Mybet-tuotantoversiota tällä SaaS-paketilla. Ota Railwayn persistent volumesta tietokannan varmuuskopio (SQLite backup API tai pysäytetty palvelu ja yhtenäinen tietokantakopio) ennen deployta. Nykyiset taulut säilyvät; widget-taulut luodaan IF NOT EXISTS -migraatiolla. Olemassa olevat asetukset, XP ja Last Button / Live Tools -tokenit säilyvät. V2.8.0:n Blackjack ja Horse Racing ovat oletuksena pois päältä. Neljä tehtäväwidgettiä ovat oletuksena käytössä, jotta päivitys ei muuta olemassa olevien tehtävien näkyvyyttä.
+
+## Käyttöönotto
+1. Tarkista /health: `{"ok":true,"build":"2.8.0-widgets"}`.
+2. Creator Studio > Widgets: valitse yhteisö, ota haluamasi widget käyttöön ja tallenna asetukset. Tehtävien sisällöt määritellään edelleen Missions-osiossa. Last Buttonin asetukset säilyvät omassa kortissaan.
+3. Blackjack / Horse Racing: aseta vähimmäis- ja enimmäispanos (oletus 10–100 XP) sekä päiväkohtainen peliraja (oletus 10). Blackjackin panokset ovat parillisia kokonaislukuja. Horse Racingissa ensimmäinen osallistuja määrittää kierroksen yhteisen panoksen rajojen puitteissa.
+4. Memberin yhteisön etusivulle ilmestyvät aktivoidut pelit. Blackjack: Play, Hit, Stand, Double. Horse Racing: Creator käynnistää kierroksen, Member valitsee hevosen 1–6. Käytössä on sama kuukausittainen XP-saldo, ei erillistä pelivaluuttaa. Pelit eivät ota vastaan rahatalletuksia tai rahapanoksia.
+5. OBS: kopioi kunkin widgetin yksilöllinen pysyvä Browser Source -osoite Creator Studiosta. Blackjack 960 × 540, Horse Racing 1280 × 720, Last Button 640 × 360. Lähteet ovat läpinäkyviä pelialueen ulkopuolelta ja piiloutuvat automaattisesti pelin päätyttyä. Älä jaa OBS-osoitteita julkisesti. Pelien näyttötilanne haetaan noin sekunnin välein.
+6. Kick/Twitch: Creatorin kanavan tulee olla yhdistetty ja aktiivisuusseuranta käytössä. Memberin on valtuutettava sama alustatunnus omalla TALK2ME-tilillään. Käytössä olevat komennot: `!bj 20`, `!hit`, `!stand`, `!double`, `!horse 2 20` tai `!horse 2` (kierroksen yhteinen panos tai oletusminimi). Komentojen käsittely tapahtuu allekirjoitetuissa olemassa olevissa webhookeissa, eikä komentoja palkita viesti-XP:llä. Automaattista chat-vastausta/voittajaviestintää, Blackjackin jonoa ja muita vanhan version erikoiskomentoja ei ole siirretty tässä paketissa. Oikeat palveluntarjoajakohtaiset webhookit on vielä hyväksyntätestattava.
+
+## XP-talous
+- Panos varataan samasta yhteisökohtaisesta kuukausisaldosta SQLite-transaktiossa. Saldo ei voi mennä pelipanoksesta negatiiviseksi, ja samaa XP:tä ei voi käyttää yhtä aikaa kahdesti.
+- Blackjack: tavallinen voitto palauttaa 2× panoksen, luonnollinen blackjack 2,5×, tasapeli 1× ja tappio 0×. Double varaa vielä saman panoksen ja ottaa yhden kortin. Jakaja jää 17:ään (myös soft 17). Blackjack käyttää yhtä palvelimella sekoitettua korttipakkaa per käsi.
+- Horse Racing: voittajan panos palautuu 6×, muiden panos hävitään. Voittaja arvotaan palvelimella osallistumisen sulkeuduttua. Tulosta ei julkaista ennen kierroksen ratkaisua.
+- OFF tai Creatorin keskeytys palauttaa avoimet panokset kerran. Kuukausivaihteessa avoimet panokset palautetaan ennen arkistointia. Päiväraja on konservatiivinen: myös palautetut panokset lasketaan päivän pelimäärään. Aiemmin ratkaistuja tuloksia ei voi peruuttaa.
+- Tietokannan `widget_xp_stakes` säilyttää kierroskohtaisen panoksen ja palautuksen. XP-muutokset kirjautuvat samaan `xp_daily`-tauluun (blackjack/horse). Alustakohtaisia viestirajoja ei muuteta. Pelisaldo voi vaikuttaa sijoitukseen ja ranking-palkintoihin; tämä on käyttäjän nimenomainen suunnittelupäätös. Tarkista ennen julkaisua soveltuvat ikärajat, kilpailuehdot, alustasäännöt ja mahdollinen sääntely, erityisesti jos rankingin palkinnoilla on rahallista arvoa.
+
+## Rajaukset ja testaus
+- Pelien käyttöliittymät ja OBS-näkymät on sovitettu uuteen SaaS-rakenteeseen; Horse Racing käyttää alkuperäisiä kuuden hevosen kuvia. Overlayt eivät ole pikselintarkkoja kopioita vanhasta versiosta. Blackjack toimii yhdellä aktiivisella kädellä per yhteisö (ei vanhan version pelaajajonoa).
+- Tehtävät käyttävät samaa Widget Library -kytkintä, mutta sisältöasetukset ovat Missions-osiossa. Last Button käyttää aiempaa toteutusta. Yleistä kolmannen osapuolen widget-SDK:ta ei ole tehty.
+- Selaintesti käyttää paikallista HTTP API -siltaa, koska suora Chromiumin loopback-navigointi estyi tässä ympäristössä. Railway-deployta, oikeita Kick/Twitch-chatteja, fyysisiä OBS-lähetyksiä tai kuormitustestausta ei ole tehty.
+- Jos palaat V2.7.0:aan pelien käynnistyttyä, pysäytä pelit ja palauta avoimet panokset ensin. V2.7.0 ei osaa käsitellä avoimia V2.8.0-pelikierroksia. Älä poista XP-rivejä tai migraatiotauluja manuaalisesti.

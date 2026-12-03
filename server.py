@@ -11,6 +11,7 @@ from missions import MissionsPlatform
 from growth import GrowthPlatform
 from commercial import CommercialPlatform
 from core import CorePlatform
+from widgets import WidgetPlatform
 
 HERE=Path(__file__).parent
 CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/"><img src="/brand-talk2me.png" alt="TALK2ME" width="172" height="58"></a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
@@ -87,8 +88,13 @@ class Handler(BaseHTTPRequestHandler):
                 try:data=json.loads(self.rfile.read(n))
                 except Exception:raise Problem(400,'Invalid JSON')
                 if not isinstance(data,dict):raise Problem(400,'Invalid JSON object')
-            if not post and path in ('/overlay.js','/overlay.css','/last-overlay.js','/last-overlay.css'):
+            if not post and path in tuple('/widget-horse-'+str(i)+'.png' for i in range(1,7)):
+                return self.output(200,(HERE/path[1:]).read_bytes(),'image/png')
+            if not post and path in ('/overlay.js','/overlay.css','/last-overlay.js','/last-overlay.css','/game-overlay.js','/game-overlay.css'):
                 return self.output(200,(HERE/path[1:]).read_bytes(),('text/javascript' if path.endswith('.js') else 'text/css')+'; charset=utf-8')
+            if not post and path.startswith('/game-overlay/') and isinstance(db,WidgetPlatform):
+                db.game_overlay(path.split('/')[-1]);return self.output(200,(HERE/'game-overlay.html').read_bytes(),'text/html; charset=utf-8')
+            if not post and path.startswith('/public/game-overlay/') and isinstance(db,WidgetPlatform):return self.output(200,db.game_overlay(path.split('/')[-1]))
             if not post and path.startswith('/last-overlay/') and isinstance(db,GrowthPlatform):
                 db.last_overlay(path.split('/')[-1]);return self.output(200,(HERE/'last-overlay.html').read_bytes(),'text/html; charset=utf-8')
             if not post and path.startswith('/public/last-overlay/') and isinstance(db,GrowthPlatform):return self.output(200,db.last_overlay(path.split('/')[-1]))
@@ -111,7 +117,7 @@ class Handler(BaseHTTPRequestHandler):
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.7.0-core'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.8.0-widgets'})
             if isinstance(db,CorePlatform):
                 if not post and path.startswith('/api/public-community/'):
                     parts=path.strip('/').split('/')
@@ -159,6 +165,11 @@ class Handler(BaseHTTPRequestHandler):
             parts=path.strip('/').split('/')
             if len(parts)>=4 and parts[:2]==['api','communities'] and isinstance(db,StudioPlatform):
                 tid=parts[2];action='/'.join(parts[3:]);query=parse_qs(urlsplit(self.path).query)
+                if isinstance(db,WidgetPlatform):
+                    if action=='widgets':return self.output(200,db.widgets(aid,tid,data if post else None))
+                    if action in ('game/blackjack','game/horse'):
+                        if post:self.server.rate(('widget-game',aid),40)
+                        return self.output(200,db.game(aid,tid,action.split('/')[1],data if post else None))
                 if isinstance(db,CorePlatform):
                     if action=='ranking-prizes':return self.output(200,db.ranking_prizes(aid,tid,data if post else None))
                     if action=='notices':return self.output(200,db.notices(aid,tid,data if post else None))
@@ -237,7 +248,7 @@ def main():
         mountinfo=Path('/proc/self/mountinfo')
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
-    db=CorePlatform(root/'talk2me-beta.sqlite3');db.start_archiver();db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.7.0 listening on port {port}',flush=True)
+    db=WidgetPlatform(root/'talk2me-beta.sqlite3');db.start_archiver();db.start_widget_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
+    print(f'TALK2ME 2.8.0 listening on port {port}',flush=True)
     App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
 if __name__=='__main__':main()

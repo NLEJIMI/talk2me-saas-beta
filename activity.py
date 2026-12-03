@@ -466,8 +466,9 @@ class ActivityPlatform(StudioPlatform):
             with self.db() as c:c.execute("UPDATE xp_sources SET enabled=0,status='Twitch authorization revoked; reconnect' WHERE community_id=? AND provider='twitch' AND subscription=?",(tid,r['subscription']))
         elif kind=='notification':
             e=body.get('event') or {};text=(e.get('message') or {}).get('text','')
-            if e.get('broadcaster_user_id')==ext and e.get('chatter_user_id') and e.get('message_id') and isinstance(text,str) and text.strip() and not text.startswith(('!','/')) and not e.get('source_broadcaster_user_id'):
-                self.award('twitch',ext,e['chatter_user_id'],e['message_id'],timestamp(ts),tid,r['subscription'],r['secret'])
+            if e.get('broadcaster_user_id')==ext and e.get('chatter_user_id') and e.get('message_id') and isinstance(text,str) and text.strip() and not e.get('source_broadcaster_user_id'):
+                if text.startswith('!') and hasattr(self,'widget_chat'):self.widget_chat('twitch',ext,e['chatter_user_id'],e['message_id'],timestamp(ts),text,r['subscription'])
+                elif not text.startswith(('!','/')):self.award('twitch',ext,e['chatter_user_id'],e['message_id'],timestamp(ts),tid,r['subscription'],r['secret'])
         return None
     def kick_hook(self,headers,raw,body):
         mid=headers.get('Kick-Event-Message-Id','');ts=headers.get('Kick-Event-Message-Timestamp','');sig=headers.get('Kick-Event-Signature','');sub=headers.get('Kick-Event-Subscription-Id','')
@@ -481,8 +482,10 @@ class ActivityPlatform(StudioPlatform):
         except Exception:raise Problem(403,'Invalid Kick signature') from None
         if headers.get('Kick-Event-Type')!='chat.message.sent' or headers.get('Kick-Event-Version')!='1':return
         sender=body.get('sender') or {};ch=body.get('broadcaster') or {};text=body.get('content','')
-        if sender.get('user_id') and ch.get('user_id') and body.get('message_id') and not sender.get('is_anonymous') and isinstance(text,str) and text.strip() and not text.startswith(('!','/')):
-            self.award('kick',ch['user_id'],sender['user_id'],str(body['message_id']),timestamp(body.get('created_at')) or timestamp(ts),subscription=sub)
+        if sender.get('user_id') and ch.get('user_id') and body.get('message_id') and not sender.get('is_anonymous') and isinstance(text,str) and text.strip():
+            at=timestamp(body.get('created_at')) or timestamp(ts)
+            if text.startswith('!') and not sender.get('is_bot') and hasattr(self,'widget_chat'):self.widget_chat('kick',ch['user_id'],sender['user_id'],str(body['message_id']),at,text,sub)
+            elif not text.startswith(('!','/')):self.award('kick',ch['user_id'],sender['user_id'],str(body['message_id']),at,subscription=sub)
     def discord_snapshot(self,client):
         # Called on the Discord event loop; publish only a complete snapshot.
         identity={'id':str(client.user.id),'name':str(client.user.name),'application_id':str(client.application_id)}
