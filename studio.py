@@ -167,12 +167,13 @@ class StudioPlatform(Platform):
         try:c.execute('INSERT INTO studio_connections VALUES(?,?,?,?,?,?) ON CONFLICT(community_id,provider) DO UPDATE SET external_id=excluded.external_id,label=excluded.label,secret=excluded.secret,updated=excluded.updated',(tid,provider,ext,label,self.seal(tid,provider,secret),now()))
         except sqlite3.IntegrityError:raise Problem(409,'This channel or server is already linked to another community') from None
         self.audit(c,tid,aid,'connection.'+provider)
+    def creator_oauth_scope(self,provider):return PROVIDERS[provider][2]
     def oauth_start(self,aid,tid,session,provider,origin):
         if provider not in PROVIDERS or not self.configured(provider):raise Problem(503,'Provider not configured by platform owner')
         state='c_'+secrets.token_urlsafe(32);verifier=secrets.token_urlsafe(48);challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True);c.execute('DELETE FROM studio_oauth WHERE expires<=? OR (community_id=? AND provider=?)',(now(),tid,provider));c.execute('DELETE FROM studio_discord_pending WHERE expires<=?',(now(),));c.execute('INSERT INTO studio_oauth VALUES(?,?,?,?,?,?,?)',(digest(state),tid,aid,digest(session),provider,verifier,now()+600))
-        params={'client_id':self.config[provider.upper()+'_CLIENT_ID'],'redirect_uri':origin+'/oauth/'+provider+'/callback','response_type':'code','scope':PROVIDERS[provider][2],'state':state,'code_challenge':challenge,'code_challenge_method':'S256'}
+        params={'client_id':self.config[provider.upper()+'_CLIENT_ID'],'redirect_uri':origin+'/oauth/'+provider+'/callback','response_type':'code','scope':self.creator_oauth_scope(provider),'state':state,'code_challenge':challenge,'code_challenge_method':'S256'}
         if provider=='twitch':params['force_verify']='true'
         return {'url':PROVIDERS[provider][0]+'?'+urlencode(params)}
     def oauth_finish(self,aid,session,provider,state,code,origin):

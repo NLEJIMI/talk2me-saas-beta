@@ -352,9 +352,12 @@ class ActivityPlatform(StudioPlatform):
             if not c.execute('INSERT OR IGNORE INTO xp_events VALUES(?,?,?,?)',(tid,p,event,now())).rowcount:return 0
             rule=c.execute('SELECT points,cap,cooldown FROM xp_rules WHERE community_id=? AND provider=?',(tid,p)).fetchone();points,cap,cool=tuple(rule) if rule else (1,100,5)
             day=utc_day(at);old=c.execute('SELECT xp,messages,last_at FROM xp_daily WHERE community_id=? AND account_id=? AND provider=? AND day=?',(tid,aid,p,day)).fetchone();xp,count,last=tuple(old) if old else (0,0,0)
-            if at-last<cool or points<=0 or xp>=cap:return 0
+            if at-last<cool or points<=0 or xp>=cap:
+                if hasattr(self,'engagement_activity'):self.engagement_activity(c,tid,aid,p,at,0)
+                return 0
             grant=min(points,cap-xp)
             c.execute('INSERT INTO xp_daily VALUES(?,?,?,?,?,?,?) ON CONFLICT(community_id,account_id,provider,day) DO UPDATE SET xp=excluded.xp,messages=excluded.messages,last_at=excluded.last_at',(tid,aid,p,day,xp+grant,count+1,at))
+            if hasattr(self,'engagement_activity'):self.engagement_activity(c,tid,aid,p,at,grant)
             return grant
     def sources(self,aid,tid):
         with self.db() as c:
@@ -480,13 +483,15 @@ class ActivityPlatform(StudioPlatform):
                 key=self.kick_key
             key.verify(base64.b64decode(sig,validate=True),mid.encode()+b'.'+ts.encode()+b'.'+raw,padding.PKCS1v15(),hashes.SHA256())
         except Exception:raise Problem(403,'Invalid Kick signature') from None
-        if headers.get('Kick-Event-Type')!='chat.message.sent' or headers.get('Kick-Event-Version')!='1':return
+        if headers.get('Kick-Event-Type')!='chat.message.sent' or headers.get('Kick-Event-Version')!='1':
+            if hasattr(self,'kick_alert_verified'):self.kick_alert_verified(headers,body)
+            return
         sender=body.get('sender') or {};ch=body.get('broadcaster') or {};text=body.get('content','')
         if sender.get('user_id') and ch.get('user_id') and body.get('message_id') and not sender.get('is_anonymous') and isinstance(text,str) and text.strip():
             at=timestamp(body.get('created_at')) or timestamp(ts)
             if not sender.get('is_bot') and hasattr(self,'live_chat'):self.live_chat(ch['user_id'],sender['user_id'],str(body['message_id']),at,text,sub,sender.get('username') or sender.get('name') or '')
             if text.startswith('!') and not sender.get('is_bot') and hasattr(self,'widget_chat'):self.widget_chat('kick',ch['user_id'],sender['user_id'],str(body['message_id']),at,text,sub)
-            elif not text.startswith(('!','/')):self.award('kick',ch['user_id'],sender['user_id'],str(body['message_id']),at,subscription=sub)
+            elif not sender.get('is_bot') and not text.startswith(('!','/')):self.award('kick',ch['user_id'],sender['user_id'],str(body['message_id']),at,subscription=sub)
     def discord_snapshot(self,client):
         # Called on the Discord event loop; publish only a complete snapshot.
         identity={'id':str(client.user.id),'name':str(client.user.name),'application_id':str(client.application_id)}

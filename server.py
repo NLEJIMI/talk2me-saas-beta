@@ -17,6 +17,7 @@ from growth_completion import GrowthCompletionPlatform
 from beta import BetaPlatform,pre_upgrade_backup
 from billing import BillingPlatform
 from trust import TrustPlatform, VERSION
+from engagement import EngagementPlatform
 
 HERE=Path(__file__).parent
 CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/athletic.css?v=2135"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/"><img src="/brand-talk2me.png" alt="TALK2ME" width="172" height="58"></a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
@@ -91,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.output(200,db.billing_webhook(self.rfile.read(n),self.headers.get('Stripe-Signature','')))
             if post and path.startswith('/hooks/') and isinstance(db,ActivityPlatform):
                 parts=path.strip('/').split('/')
-                if path not in ('/hooks/kick','/hooks/telegram/shared') and (len(parts)!=3 or parts[1] not in ('telegram','twitch') or len(parts[2])!=32):raise Problem(404,'Not found')
+                if path not in ('/hooks/kick','/hooks/telegram/shared') and (len(parts)!=3 or parts[1] not in ('telegram','twitch','twitch-alert') or len(parts[2])!=32):raise Problem(404,'Not found')
                 try:n=int(self.headers.get('Content-Length','0'))
                 except ValueError:raise Problem(400,'Invalid request')
                 if not 0<n<=131072:raise Problem(400,'Invalid webhook size')
@@ -103,7 +104,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif path=='/hooks/telegram/shared':db.shared_telegram_hook(self.headers,payload)
                 elif parts[1]=='telegram':db.telegram_hook(parts[2],self.headers,payload)
                 else:
-                    challenge=db.twitch_hook(parts[2],self.headers,raw,payload)
+                    if parts[1]=='twitch-alert' and not isinstance(db,EngagementPlatform):raise Problem(404,'Not found')
+                    challenge=db.twitch_alert_hook(parts[2],self.headers,raw,payload) if parts[1]=='twitch-alert' else db.twitch_hook(parts[2],self.headers,raw,payload)
                     if challenge is not None:return self.output(200,challenge.encode(),'text/plain; charset=utf-8')
                 return self.output(200,{'ok':True})
             if post:
@@ -114,6 +116,13 @@ class Handler(BaseHTTPRequestHandler):
                 try:data=json.loads(self.rfile.read(n))
                 except Exception:raise Problem(400,'Invalid JSON')
                 if not isinstance(data,dict):raise Problem(400,'Invalid JSON object')
+            if not post and isinstance(db,EngagementPlatform):
+                if path in ('/engagement-overlay.js','/engagement-overlay.css'):
+                    return self.output(200,(HERE/path[1:]).read_bytes(),'text/javascript' if path.endswith('.js') else 'text/css')
+                if path.startswith('/engagement-overlay/'):
+                    db.engagement_overlay(path.split('/')[-1]);return self.output(200,(HERE/'engagement-overlay.html').read_bytes(),'text/html; charset=utf-8')
+                if path.startswith('/public/engagement-overlay/'):
+                    self.server.rate(('engagement-overlay',self.client_address[0]),240);return self.output(200,db.engagement_overlay(path.split('/')[-1]))
             if not post and path in ('/live-reveal.js','/live-reveal.css','/giveaway-crate-blue.webp','/giveaway-crate-gold.webp','/giveaway-card-blue.webp','/giveaway-card-gold.webp'):
                 ctype='image/webp' if path.endswith('.webp') else 'text/javascript' if path.endswith('.js') else 'text/css'
                 return self.output(200,(HERE/path[1:]).read_bytes(),ctype)
@@ -162,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
                 name='trust.html' if path=='/trust' else path[1:];ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
             if not post and path=='/api/trust/contact' and isinstance(db,TrustPlatform):return self.output(200,db.trust_contact)
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.14.2-live-engagement' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
@@ -249,6 +258,12 @@ class Handler(BaseHTTPRequestHandler):
             parts=path.strip('/').split('/')
             if len(parts)>=4 and parts[:2]==['api','communities'] and isinstance(db,StudioPlatform):
                 tid=parts[2];action='/'.join(parts[3:]);query=parse_qs(urlsplit(self.path).query)
+                if isinstance(db,EngagementPlatform):
+                    if action=='battle':return self.output(200,db.battle(aid,tid,data if post else None))
+                    if action=='watchtime':return self.output(200,db.watch(aid,tid,data if post else None))
+                    if action=='alertbox':return self.output(200,db.alertbox(aid,tid,data if post else None))
+                    if action=='alertbox/connect' and post:
+                        self.server.rate(('alert-connect',aid),4);return self.output(200,db.alert_connect(aid,tid,data.get('provider'),self.server.origin))
                 if isinstance(db,LivePlatform) and (action=='live-tools' or action.startswith('live-tools/')):
                     if post:self.server.rate(('live-tools',aid),60)
                     return self.output(200,db.live_tools(aid,tid,action.split('/')[-1] if '/' in action else None,data if post else None))
@@ -338,7 +353,7 @@ def main():
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
     path=root/'talk2me-beta.sqlite3';snapshot=pre_upgrade_backup(path)
     if snapshot:print('Pre-upgrade database snapshot saved',flush=True)
-    db=TrustPlatform(path);db.start_billing_worker();db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.14.1 listening on port {port}',flush=True)
+    db=EngagementPlatform(path);db.start_engagement_worker();db.start_billing_worker();db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
+    print(f'TALK2ME 2.14.2 listening on port {port}',flush=True)
     app=App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local);app.start_monitor();app.serve_forever()
 if __name__=='__main__':main()
