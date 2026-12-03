@@ -3,6 +3,6 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-COPY platform_db.py studio.py activity.py missions.py growth.py commercial.py core.py widgets.py live_tools.py growth_completion.py beta.py server.py super-admin.html super-admin.js super-admin.css index.html ui.js style.css overlay.html overlay.js overlay.css manifest.webmanifest app-icon-192.png app-icon-512.png brand-talk2me.png last-overlay.html last-overlay.js last-overlay.css sw.js game-overlay.html game-overlay.js game-overlay.css widget-horse-*.png live-reveal.html live-reveal.js live-reveal.css giveaway-*.webp ./
+COPY platform_db.py studio.py activity.py missions.py growth.py commercial.py core.py widgets.py live_tools.py growth_completion.py beta.py billing.py server.py super-admin.html super-admin.js super-admin.css index.html ui.js style.css overlay.html overlay.js overlay.css manifest.webmanifest app-icon-192.png app-icon-512.png brand-talk2me.png last-overlay.html last-overlay.js last-overlay.css sw.js game-overlay.html game-overlay.js game-overlay.css widget-horse-*.png live-reveal.html live-reveal.js live-reveal.css giveaway-*.webp ./
 EXPOSE 8000
 CMD ["python","server.py"]

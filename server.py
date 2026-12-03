@@ -15,6 +15,7 @@ from widgets import WidgetPlatform
 from live_tools import LivePlatform
 from growth_completion import GrowthCompletionPlatform
 from beta import BetaPlatform,pre_upgrade_backup
+from billing import BillingPlatform
 
 HERE=Path(__file__).parent
 CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/"><img src="/brand-talk2me.png" alt="TALK2ME" width="172" height="58"></a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
@@ -68,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
     def complete_oauth(self,aid,provider,state,code,cancelled=False):
         db=self.server.platform
         if provider not in ('kick','discord','twitch') or not isinstance(state,str) or not isinstance(code,str):raise Problem(400,'Invalid authorization response')
+        if isinstance(db,BillingPlatform):db.check_creator_write(aid)
         member=state.startswith('m_') and isinstance(db,ActivityPlatform)
         tab='profile' if member and isinstance(db,BetaPlatform) else 'activity' if member else 'connections'
         try:
@@ -81,6 +83,11 @@ class Handler(BaseHTTPRequestHandler):
     def handle_route(self,post):
         try:
             path=urlsplit(self.path).path; db=self.server.platform; data={}
+            if post and path=='/hooks/stripe' and isinstance(db,BillingPlatform):
+                try:n=int(self.headers.get('Content-Length','0'))
+                except ValueError:raise Problem(400,'Invalid request')
+                if not 0<n<=262144:raise Problem(400,'Invalid webhook size')
+                return self.output(200,db.billing_webhook(self.rfile.read(n),self.headers.get('Stripe-Signature','')))
             if post and path.startswith('/hooks/') and isinstance(db,ActivityPlatform):
                 parts=path.strip('/').split('/')
                 if path not in ('/hooks/kick','/hooks/telegram/shared') and (len(parts)!=3 or parts[1] not in ('telegram','twitch') or len(parts[2])!=32):raise Problem(404,'Not found')
@@ -146,7 +153,7 @@ class Handler(BaseHTTPRequestHandler):
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.13.0-billing' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
@@ -175,6 +182,12 @@ class Handler(BaseHTTPRequestHandler):
             if post and path=='/api/logout':db.logout(self.token());return self.output(200,{'ok':True},cookie='')
             if not path.startswith('/api/'):raise Problem(404,'Not found')
             a=db.account(self.token());aid=a['id'];self.server.rate(('account',aid),180)
+            if isinstance(db,BillingPlatform):
+                if path=='/api/billing/status' and not post:return self.output(200,db.billing_status(aid))
+                if post and path in ('/api/billing/checkout','/api/billing/portal','/api/billing/refresh'):
+                    self.server.rate(('billing',aid),10)
+                    return self.output(200,db.billing_action(aid,path.split('/')[-1],self.server.origin))
+                if post and (path=='/api/communities' or path.startswith('/api/communities/')):db.check_creator_write(aid)
             if isinstance(db,CorePlatform) and path=='/api/email-status':
                 if post:
                     self.server.rate(('verify',aid),5);db.request_mail(a['email'],'verify',self.server.origin,aid)
@@ -295,7 +308,7 @@ def main():
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
     path=root/'talk2me-beta.sqlite3';snapshot=pre_upgrade_backup(path)
     if snapshot:print('Pre-upgrade database snapshot saved',flush=True)
-    db=BetaPlatform(path);db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.12.0 listening on port {port}',flush=True)
+    db=BillingPlatform(path);db.start_billing_worker();db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
+    print(f'TALK2ME 2.13.0 listening on port {port}',flush=True)
     app=App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local);app.start_monitor();app.serve_forever()
 if __name__=='__main__':main()

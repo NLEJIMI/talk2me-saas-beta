@@ -1,0 +1,105 @@
+test_01_roles_default (test_billing2130.BillingTest.test_01_roles_default) ... ok
+test_02_checkout_reuse_and_portal (test_billing2130.BillingTest.test_02_checkout_reuse_and_portal) ... ok
+test_03_signature_and_lifecycle (test_billing2130.BillingTest.test_03_signature_and_lifecycle) ... ok
+test_04_failure_access_and_recovery (test_billing2130.BillingTest.test_04_failure_access_and_recovery) ... ok
+test_05_cancel_and_beta_grant (test_billing2130.BillingTest.test_05_cancel_and_beta_grant) ... ok
+test_06_off_mode_and_live_key (test_billing2130.BillingTest.test_06_off_mode_and_live_key) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 1.419s
+
+OK
+test_01_access (test_super_admin2120.SuperAdminTests.test_01_access) ... ok
+test_02_directory (test_super_admin2120.SuperAdminTests.test_02_directory) ... ok
+test_03_account_controls (test_super_admin2120.SuperAdminTests.test_03_account_controls) ... ok
+test_04_registration (test_super_admin2120.SuperAdminTests.test_04_registration) ... ok
+test_05_community_hold (test_super_admin2120.SuperAdminTests.test_05_community_hold) ... ok
+test_01_access_migration (test_commercial.CommercialTest.test_01_access_migration) ... ok
+test_02_workflow (test_commercial.CommercialTest.test_02_workflow) ... ok
+test_03_ad_and_tenant_isolation (test_commercial.CommercialTest.test_03_ad_and_tenant_isolation) ... ok
+test_backup_restore_and_settings_do_not_reenable (test_beta211.BetaTest.test_backup_restore_and_settings_do_not_reenable) ... ok
+test_concurrent_draw_and_isolation (test_beta211.BetaTest.test_concurrent_draw_and_isolation) ... ok
+test_http_permissions_and_csrf (test_beta211.BetaTest.test_http_permissions_and_csrf) ... ok
+test_migration_unifies_entries_history_and_sources (test_beta211.BetaTest.test_migration_unifies_entries_history_and_sources) ... ok
+test_one_token_three_animations_repeat_and_restart (test_beta211.BetaTest.test_one_token_three_animations_repeat_and_restart) ... ok
+test_unified_chat_and_preupgrade_snapshot (test_beta211.BetaTest.test_unified_chat_and_preupgrade_snapshot) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 9.347s
+
+OK
+test_http_isolation (test_foundation.FoundationTests.test_http_isolation) ... ok
+test_no_plaintext_secrets (test_foundation.FoundationTests.test_no_plaintext_secrets) ... ok
+test_registration_gate (test_foundation.FoundationTests.test_registration_gate) ... ok
+test_01_migration_isolation (test_activity.ActivityTests.test_01_migration_isolation) ... ok
+test_01b_discord_installation_status (test_activity.ActivityTests.test_01b_discord_installation_status) ... ok
+test_01c_discord_diagnostics (test_activity.ActivityTests.test_01c_discord_diagnostics) ... ok
+test_01d_discord_rest_verification (test_activity.ActivityTests.test_01d_discord_rest_verification) ... ok
+test_02_member_oauth (test_activity.ActivityTests.test_02_member_oauth) ... ok
+test_02b_member_callback_recovery (test_activity.ActivityTests.test_02b_member_callback_recovery) ... ok
+test_03_enable_and_tg_guard (test_activity.ActivityTests.test_03_enable_and_tg_guard) ... ok
+test_04_telegram_private_link (test_activity.ActivityTests.test_04_telegram_private_link) ... ok
+test_05_rules_award_cap_and_replay (test_activity.ActivityTests.test_05_rules_award_cap_and_replay) ... ok
+test_06_signed_telegram_kick_twitch (test_activity.ActivityTests.test_06_signed_telegram_kick_twitch) ... ok
+test_07_pause_reopen_month (test_activity.ActivityTests.test_07_pause_reopen_month) ... ok
+test_last_button_isolated_and_settled_once (test_growth.GrowthTest.test_last_button_isolated_and_settled_once) ... ok
+test_migration_public_and_permissions (test_growth.GrowthTest.test_migration_public_and_permissions) ... ok
+test_referrals_verified_once (test_growth.GrowthTest.test_referrals_verified_once) ... ok
+test_contest_permalink_public_only (test_growth_completion.GrowthCompletionTest.test_contest_permalink_public_only) ... ok
+test_live_provider_refresh_privacy_and_staleness (test_growth_completion.GrowthCompletionTest.test_live_provider_refresh_privacy_and_staleness) ... ok
+test_migration_categories_and_access (test_growth_completion.GrowthCompletionTest.test_migration_categories_and_access) ... ok
+test_referrals_same_platform_and_owner_stats (test_growth_completion.GrowthCompletionTest.test_referrals_same_platform_and_owner_stats) ... ok
+test_01_archive_and_delivery (test_core.CoreTest.test_01_archive_and_delivery) ... ok
+test_02_content_fields_isolation (test_core.CoreTest.test_02_content_fields_isolation) ... ok
+test_03_public_join_and_atomic_creator (test_core.CoreTest.test_03_public_join_and_atomic_creator) ... ok
+test_04_email_tokens (test_core.CoreTest.test_04_email_tokens) ... ok
+test_05_snapshot_survives_member_removal (test_core.CoreTest.test_05_snapshot_survives_member_removal) ... ok
+test_01_migration_and_authority (test_missions.MissionContestTests.test_01_migration_and_authority) ... ok
+test_02_checkin_concurrent_and_replace (test_missions.MissionContestTests.test_02_checkin_concurrent_and_replace) ... ok
+test_03_poll_weekly_and_quiz (test_missions.MissionContestTests.test_03_poll_weekly_and_quiz) ... ok
+test_04_hotkey_custom_and_restart (test_missions.MissionContestTests.test_04_hotkey_custom_and_restart) ... ok
+test_05_contests_and_notices (test_missions.MissionContestTests.test_05_contests_and_notices) ... ok
+test_06_schedule_period (test_missions.MissionContestTests.test_06_schedule_period) ... ok
+test_legacy_accounts_preserved (test_workspace_limit.CreatorLimitTests.test_legacy_accounts_preserved) ... ok
+test_limit_and_member_joins (test_workspace_limit.CreatorLimitTests.test_limit_and_member_joins) ... ok
+test_racing_creates_serialized (test_workspace_limit.CreatorLimitTests.test_racing_creates_serialized) ... ok
+
+----------------------------------------------------------------------
+Ran 35 tests in 14.229s
+
+OK
+test_cases_draw_claim_reset (test_live_tools.LiveTest.test_cases_draw_claim_reset) ... ok
+test_chat_identity_and_replay (test_live_tools.LiveTest.test_chat_identity_and_replay) ... ok
+test_migration_tokens_permissions (test_live_tools.LiveTest.test_migration_tokens_permissions) ... ok
+test_one_draw_at_time (test_live_tools.LiveTest.test_one_draw_at_time) ... ok
+test_timeout_removal_and_repeat (test_live_tools.LiveTest.test_timeout_removal_and_repeat) ... ok
+test_widget_toggle_preserves_config (test_live_tools.LiveTest.test_widget_toggle_preserves_config) ... ok
+test_assets (test_member.MemberProfileTests.test_assets) ... ok
+test_password_change (test_member.MemberProfileTests.test_password_change) ... ok
+test_profile_and_community_isolation (test_member.MemberProfileTests.test_profile_and_community_isolation) ... ok
+test_duplicate_group_rejected (test_shared_telegram.SharedTelegramTests.test_duplicate_group_rejected) ... ok
+test_existing_group_without_bot_admin (test_shared_telegram.SharedTelegramTests.test_existing_group_without_bot_admin) ... ok
+test_protect_existing_webhook_and_member (test_shared_telegram.SharedTelegramTests.test_protect_existing_webhook_and_member) ... ok
+test_shared_flow_and_isolation (test_shared_telegram.SharedTelegramTests.test_shared_flow_and_isolation) ... ok
+test_01_migration (test_studio.StudioTests.test_01_migration) ... ok
+test_02_brand_image_rewards (test_studio.StudioTests.test_02_brand_image_rewards) ... ok
+test_03_live_overlay (test_studio.StudioTests.test_03_live_overlay) ... ok
+test_04_connections (test_studio.StudioTests.test_04_connections) ... ok
+test_05_persistence (test_studio.StudioTests.test_05_persistence) ... ok
+test_06_twitch (test_studio.StudioTests.test_06_twitch) ... ok
+test_07_telegram_diagnostics (test_studio.StudioTests.test_07_telegram_diagnostics) ... ok
+test_08_oauth_missing_cookie_and_recovery (test_studio.StudioTests.test_08_oauth_missing_cookie_and_recovery) ... ok
+test_blackjack_natural_payout (test_widgets.WidgetTest.test_blackjack_natural_payout) ... ok
+test_blackjack_same_xp_win_and_replay (test_widgets.WidgetTest.test_blackjack_same_xp_win_and_replay) ... ok
+test_cancel_refund_and_disabled (test_widgets.WidgetTest.test_cancel_refund_and_disabled) ... ok
+test_chat_command_replay_and_scope (test_widgets.WidgetTest.test_chat_command_replay_and_scope) ... ok
+test_cross_game_no_overdraft (test_widgets.WidgetTest.test_cross_game_no_overdraft) ... ok
+test_horse_shared_balance_and_sixfold (test_widgets.WidgetTest.test_horse_shared_balance_and_sixfold) ... ok
+test_month_archive_refunds (test_widgets.WidgetTest.test_month_archive_refunds) ... ok
+test_registry_and_disabled_missions (test_widgets.WidgetTest.test_registry_and_disabled_missions) ... ok
+
+----------------------------------------------------------------------
+Ran 29 tests in 20.443s
+
+OK
+Python compile and Node syntax checks: passed. Stripe API calls simulated; no browser test yet.
