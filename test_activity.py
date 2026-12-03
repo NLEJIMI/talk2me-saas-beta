@@ -33,7 +33,9 @@ class ActivityTests(unittest.TestCase):
    if 'kick.com' in url:
     if body is None:return {'data':cls.kick_subs}
     cls.kick_subs=[{'id':'kick-sub','event':'chat.message.sent','version':1,'broadcaster_user_id':body['broadcaster_user_id']}];return {'data':[{'name':'chat.message.sent','subscription_id':'kick-sub'}]}
-   if body is None:return {'data':cls.twitch_subs}
+   if body is None:
+    q=parse_qs(urlsplit(url).query);assert set(q)-{'after'}=={'user_id'},q
+    return {'data':cls.twitch_subs}
    cls.twitch_subs=[{'id':'twitch-sub','type':'channel.chat.message','status':'enabled','condition':body['condition'],'transport':body['transport']}];return {'data':cls.twitch_subs}
   # Seed exact previous data layer and persisted connection secrets.
   old=StudioPlatform(cls.path,cls.config,fake);cls.at,cls.a=old.register('owner@example.com','Owner','test-password-123','creator');cls.bt,cls.b=old.register('other@example.com','Other','test-password-123','creator');cls.mt,cls.m=old.register('member@example.com','Member','test-password-123','member');cls.ct,cls.c=old.register('clone@example.com','Clone','test-password-123','member');cls.ca=old.create(cls.a['id'],'Floto','floto')['id'];cls.cb=old.create(cls.b['id'],'Other','other')['id'];old.join(cls.m['id'],old.invite(cls.a['id'],cls.ca)['code']);old.join(cls.c['id'],old.invite(cls.a['id'],cls.ca)['code']);old.join(cls.m['id'],old.invite(cls.b['id'],cls.cb)['code']);old.brand(cls.a['id'],cls.ca,{'name':'Floto','color':'#42AA11','description':'Original','tagline':'Keep me'});old.rewards(cls.a['id'],cls.ca,utc_day(now())[:7],{'items':[{'rank':1,'reward':'Badge'}]});cls.obs=old.live(cls.a['id'],cls.ca)['token']
@@ -51,7 +53,7 @@ class ActivityTests(unittest.TestCase):
  def oauth(self,p,token):
   status,v,_=self.call(self.p('identity/oauth/'+p),{},token);self.assertEqual(status,200);q=parse_qs(urlsplit(v['url']).query);return '/oauth/'+p+'/callback?'+urlencode({'state':q['state'][0],'code':'fake-code'})
  def test_01_migration_isolation(self):
-  self.assertEqual(self.call('/health')[1]['build'],'2.2.6-connections');self.assertEqual(self.call(self.p('live'),token=self.at)[1]['token'],self.obs);self.assertEqual(self.call(self.p('rewards')+'?month='+self.month,token=self.mt)[1][0]['reward'],'Badge');self.assertEqual(self.call(self.p('xp/rules'),token=self.mt)[1][0]['cap'],100);self.assertEqual(self.call(self.p('xp/sources'),token=self.mt)[0],403);self.assertEqual(self.call(self.p('xp/analytics')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/leaderboard')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/award'),{'points':99999},self.mt)[0],404)
+  self.assertEqual(self.call('/health')[1]['build'],'2.2.7-integrations');self.assertEqual(self.call(self.p('live'),token=self.at)[1]['token'],self.obs);self.assertEqual(self.call(self.p('rewards')+'?month='+self.month,token=self.mt)[1][0]['reward'],'Badge');self.assertEqual(self.call(self.p('xp/rules'),token=self.mt)[1][0]['cap'],100);self.assertEqual(self.call(self.p('xp/sources'),token=self.mt)[0],403);self.assertEqual(self.call(self.p('xp/analytics')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/leaderboard')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/award'),{'points':99999},self.mt)[0],404)
  def test_01b_discord_installation_status(self):
   def status(token=None):
    code,v,_=self.call(self.p('connections'),token=token or self.at);self.assertEqual(code,200)

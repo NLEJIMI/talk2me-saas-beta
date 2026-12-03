@@ -49,7 +49,7 @@ function renderConnections(v,id){
    if(selected!==id)return;
    if(provider==='telegram'){
     const result=await api(route(id,'telegram/start'),{});if(selected!==id||tab!=='connections')return;
-    renderTelegramStep(d,p,id,result.url,error);return;
+    renderTelegramStep(d,{...p,pending:null},id,result,error);return;
    }
    const result=await api(route(id,'oauth/'+provider),{});if(selected===id)location.assign(result.url)
   },error,!!p.label);connect.disabled=!p.configured;actions.append(connect);
@@ -67,11 +67,20 @@ function renderConnections(v,id){
  const linkedDiscord=v.providers.find(p=>p.provider==='discord'&&p.label&&!guilds.length);if(linkedDiscord&&!linkedDiscord.bot?.direct)void verifyDiscordBot(id);
  if(!form.parentNode)root.append(form);
 }
-function renderTelegramStep(d,p,id,url,error){
+function renderTelegramStep(d,p,id,link,error){
  d.querySelector('.telegram-connect-step')?.remove();const step=el('div',undefined,'telegram-connect-step');step.append(el('b',p.pending?.selected?'Confirm your group':'Connect your Telegram group'));
- step.append(el('p',p.pending?.selected?'Selected: '+p.pending.title:'Open Telegram, choose your group and add TALK2ME as an administrator. Return here to finish.'));
- const actions=el('div',undefined,'actions');if(url){const a=el('a','Choose group in Telegram','button');a.href=url;a.target='_blank';a.rel='noopener noreferrer';actions.append(a)}
- actions.append(cardAction('Finish connection',async()=>{await api(route(id,'telegram/confirm'),{});if(selected===id&&tab==='connections')await activate('connections')},error,!!url));
+ const chosen=!!p.pending?.selected;
+ step.append(el('p',chosen?'Selected: '+p.pending.title:'Choose your group in Telegram or connect a group where TALK2ME is already a member.'));
+ const actions=el('div',undefined,'actions');
+ if(link?.url&&!chosen){
+  const a=el('a','Choose group in Telegram','button');a.href=link.url;a.target='_blank';a.rel='noopener noreferrer';step.append(a);
+  step.append(el('p','Group not listed? Send this one-time command in your existing group as an administrator, using your own Telegram profile.'));
+  if(link.command){const field=el('input');field.type='text';field.readOnly=true;field.value=link.command;field.setAttribute('aria-label','Telegram connection command');field.onclick=()=>field.select();const copy=cardAction('Copy command',async()=>{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(field.value);copy.textContent='Copied'}else{field.focus();field.select();if(!document.execCommand('copy'))throw Error('Select and copy the command manually.');copy.textContent='Copied'}},error,true);step.append(field,copy)}
+  step.append(el('p','Valid for 10 minutes. Return here and check your group.'));
+ }
+ if(!link&&!chosen)step.append(el('p','If you no longer have your command, press Connect again to get a new one.'));
+ if(chosen)actions.append(cardAction('Finish connection',async()=>{await api(route(id,'telegram/confirm'),{});if(selected===id&&tab==='connections')await activate('connections')},error));
+ else actions.append(cardAction('Check group',async()=>{const v=await api(route(id,'connections'));if(selected!==id||tab!=='connections')return;const tg=v.providers.find(x=>x.provider==='telegram');if(!tg?.pending?.selected)throw Error('Group not detected yet. Send the command as a group admin, then retry.');renderTelegramStep(d,tg,id,null,error)},error));
  actions.append(cardAction('Cancel',async()=>{await api(route(id,'telegram/cancel'),{});if(selected===id&&tab==='connections')await activate('connections')},error,true));step.append(actions);d.append(step);
 }
 function renderDiscordBot(panel,p,clientId,id){

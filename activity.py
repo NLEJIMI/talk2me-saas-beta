@@ -35,6 +35,11 @@ def json_request(url,body=None,bearer=None,client_id=None,method=None):
             raw=r.read(1024*1024+1)
             if len(raw)>1024*1024:raise ValueError()
             return json.loads(raw) if raw else {}
+    except HTTPError as e:
+        provider='Twitch' if url.startswith('https://api.twitch.tv/') else 'Kick' if url.startswith('https://api.kick.com/') else 'Provider'
+        operation='create subscription' if body is not None else 'list subscriptions'
+        hint={400:'Invalid request parameters.',401:'Check app credentials.',403:'Reconnect and grant chat permissions; check channel restrictions.',409:'A conflicting subscription exists.',429:'Rate limited; retry later.'}.get(e.code,'Retry or check provider status.')
+        raise Problem(502,f'{provider}: {operation} failed (HTTP {e.code}). {hint}') from None
     except Exception:raise Problem(502,'Provider subscription request failed; check app, permissions and webhook settings.') from None
 
 def timestamp(v):
@@ -220,6 +225,18 @@ class ActivityPlatform(StudioPlatform):
             if info.get('url') not in ('',None,cb):raise Problem(409,'The platform bot already has a different webhook. No changes were made.')
             if self.shared_tg('setWebhook',{'url':cb,'secret_token':self.shared_tg_key(),'allowed_updates':'["message"]','drop_pending_updates':'false'}) is not True:raise Problem(502,'Telegram webhook setup failed')
         return uid,username
+    def shared_tg_check_read_access(self,chat_id,bot_id):
+        member=self.shared_tg('getChatMember',{'chat_id':chat_id,'user_id':bot_id})
+        if member.get('status')=='administrator':return
+        if member.get('status')!='member' and not (member.get('status')=='restricted' and member.get('is_member') is True):
+            raise Problem(409,'Add the TALK2ME bot to your group first.')
+        bot=self.shared_tg('getMe')
+        if str(bot.get('id'))!=str(bot_id) or bot.get('can_read_all_group_messages') is not True:
+            raise Problem(409,'TALK2ME bot privacy mode must be disabled by the platform operator for non-admin groups.')
+    def shared_tg_is_admin(self,chat_id,uid):
+        # getChatMember for other users is only guaranteed when the bot is an admin.
+        admins=self.shared_tg('getChatAdministrators',{'chat_id':chat_id})
+        return isinstance(admins,list) and any(str(a.get('user',{}).get('id'))==str(uid) and a.get('status') in ('administrator','creator') for a in admins if isinstance(a,dict))
     def telegram_group_start(self,aid,tid,session,origin):
         with self.db() as c:self.require(c,aid,tid,True)
         bot,username=self.shared_tg_setup(origin);code='g_'+secrets.token_urlsafe(24)
@@ -227,7 +244,7 @@ class ActivityPlatform(StudioPlatform):
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
             c.execute('DELETE FROM tg_group_pending WHERE expires<=? OR community_id=?',(now(),tid))
             c.execute('INSERT INTO tg_group_pending(community_id,account_id,session_hash,code_hash,expires,bot_id) VALUES(?,?,?,?,?,?)',(tid,aid,digest(session),digest(code),now()+600,bot))
-        return {'url':'https://t.me/'+username+'?'+urlencode({'startgroup':code,'admin':'manage_chat'}),'expires_in':600}
+        return {'url':'https://t.me/'+username+'?'+urlencode({'startgroup':code}),'command':'/start@'+username+' '+code,'expires_in':600}
     def telegram_group_cancel(self,aid,tid,session):
         with self.db() as c:
             self.require(c,aid,tid,True);c.execute('DELETE FROM tg_group_pending WHERE community_id=? AND account_id=? AND session_hash=?',(tid,aid,digest(session)))
@@ -235,13 +252,13 @@ class ActivityPlatform(StudioPlatform):
     def telegram_group_confirm(self,aid,tid,session,origin):
         with self.db() as c:
             self.require(c,aid,tid,True);r=c.execute('SELECT * FROM tg_group_pending WHERE community_id=? AND account_id=? AND session_hash=? AND expires>?',(tid,aid,digest(session),now())).fetchone()
-            if not r or not r['chat_id']:raise Problem(409,'Choose your group in Telegram first')
+            if not r or not r['chat_id']:raise Problem(409,'Choose your group or send the connection command in your group first. If expired, start again.')
         bot,_=self.shared_tg_setup(origin)
         if bot!=r['bot_id']:raise Problem(409,'Telegram bot changed. Connect again.')
         group=self.shared_tg('getChat',{'chat_id':r['chat_id']})
         if group.get('type') not in ('group','supergroup') or str(group.get('id'))!=r['chat_id']:raise Problem(409,'Telegram group not found')
-        if self.shared_tg('getChatMember',{'chat_id':r['chat_id'],'user_id':bot}).get('status')!='administrator':raise Problem(409,'Add TALK2ME as a group administrator, then retry.')
-        if self.shared_tg('getChatMember',{'chat_id':r['chat_id'],'user_id':r['telegram_user']}).get('status') not in ('administrator','creator'):raise Problem(403,'Choose a group you administer in Telegram.')
+        self.shared_tg_check_read_access(r['chat_id'],bot)
+        if not self.shared_tg_is_admin(r['chat_id'],r['telegram_user']):raise Problem(403,'Send the connection command as a group owner or administrator, using your own profile.')
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
             if not c.execute('SELECT 1 FROM tg_group_pending WHERE code_hash=? AND community_id=? AND account_id=? AND session_hash=? AND chat_id=? AND expires>?',(r['code_hash'],tid,aid,digest(session),r['chat_id'],now())).fetchone():raise Problem(409,'Connection expired. Connect again.')
@@ -258,8 +275,12 @@ class ActivityPlatform(StudioPlatform):
         uid=external_id(u['id']);chat_id=external_id(chat.get('id'));kind=chat.get('type')
         match=re.fullmatch(r'/start(?:@[A-Za-z0-9_]+)? (g_[A-Za-z0-9_-]{20,60})',text)
         if match and kind in ('group','supergroup'):
+            code_hash=digest(match[1])
             with self.db() as c:
-                c.execute('BEGIN IMMEDIATE');c.execute("UPDATE tg_group_pending SET chat_id=?,title=?,telegram_user=? WHERE code_hash=? AND expires>? AND chat_id=''",(chat_id,str(chat.get('title') or 'Telegram group')[:100],uid,digest(match[1]),now()))
+                pending=c.execute("SELECT 1 FROM tg_group_pending WHERE code_hash=? AND expires>? AND chat_id=''",(code_hash,now())).fetchone()
+            if not pending or not self.shared_tg_is_admin(chat_id,uid):return
+            with self.db() as c:
+                c.execute('BEGIN IMMEDIATE');c.execute("UPDATE tg_group_pending SET chat_id=?,title=?,telegram_user=? WHERE code_hash=? AND expires>? AND chat_id=''",(chat_id,str(chat.get('title') or 'Telegram group')[:100],uid,code_hash,now()))
             return
         if kind=='private' and uid==chat_id and re.fullmatch(r'/start [A-Za-z0-9_-]{20,100}',text):
             with self.db() as c:
@@ -356,7 +377,8 @@ class ActivityPlatform(StudioPlatform):
                     bot=self.unseal(tid,p,r['secret'])
                     if bot.get('shared'):
                         bot_id,_=self.shared_tg_setup(origin)
-                        if bot_id!=bot.get('bot_id') or self.shared_tg('getChatMember',{'chat_id':ext,'user_id':bot_id}).get('status')!='administrator':raise Problem(409,'Reconnect Telegram and grant the bot group administrator access')
+                        if bot_id!=bot.get('bot_id'):raise Problem(409,'Reconnect Telegram: platform bot changed')
+                        self.shared_tg_check_read_access(ext,bot_id)
                         sub='shared'
                     else:
                         base='https://api.telegram.org/bot'+bot['token']+'/';cb=origin+'/hooks/telegram/'+tid
@@ -381,8 +403,17 @@ class ActivityPlatform(StudioPlatform):
                 else:
                     cid=self.config['TWITCH_CLIENT_ID'];tokens=self.request('https://id.twitch.tv/oauth2/token',form={'client_id':cid,'client_secret':self.config['TWITCH_CLIENT_SECRET'],'grant_type':'client_credentials'});bearer=tokens['access_token'];url='https://api.twitch.tv/helix/eventsub/subscriptions';cb=origin+'/hooks/twitch/'+tid
                     # Reuse only a matching callback + unchanged secret previously created by this installation.
-                    v=self.json_api(url+'?'+urlencode({'type':'channel.chat.message','user_id':ext}),bearer=bearer,client_id=cid);existing=v.get('data',[])
-                    match=next((x for x in existing if x.get('condition')=={'broadcaster_user_id':ext,'user_id':ext} and x.get('transport',{}).get('callback')==cb and x.get('status') in ('enabled','webhook_callback_verification_pending') and old and x.get('id')==old['subscription']),None)
+                    existing=[];cursor='';seen=set()
+                    for _ in range(50):
+                        query={'user_id':ext}
+                        if cursor:query['after']=cursor
+                        v=self.json_api(url+'?'+urlencode(query),bearer=bearer,client_id=cid);existing.extend(v.get('data',[]))
+                        cursor=v.get('pagination',{}).get('cursor','')
+                        if not cursor:break
+                        if cursor in seen:raise Problem(502,'Twitch returned a repeated subscription cursor')
+                        seen.add(cursor)
+                    else:raise Problem(502,'Twitch subscription list too large; contact support')
+                    match=next((x for x in existing if x.get('type')=='channel.chat.message' and x.get('condition')=={'broadcaster_user_id':ext,'user_id':ext} and x.get('transport',{}).get('callback')==cb and x.get('status') in ('enabled','webhook_callback_verification_pending') and old and old['external_id']==ext and x.get('id')==old['subscription']),None)
                     if match:sub=match['id']
                     else:
                         v=self.json_api(url,{'type':'channel.chat.message','version':'1','condition':{'broadcaster_user_id':ext,'user_id':ext},'transport':{'method':'webhook','callback':cb,'secret':sec}},bearer=bearer,client_id=cid);items=v.get('data',[]);sub=str(items[0].get('id','')) if items else ''
