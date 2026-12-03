@@ -55,3 +55,6 @@ Päivitetty Website on toimiva responsiivinen kirjautumis- ja markkinointisivu; 
 
 ## V2.11.0
 Katso V2110_ASENNUS_FI.md ja UX_AUDIT_V2110_FI.md. Yksi Giveaway Studio ja yhteinen OBS-lähde, Connections omana päävalikkona, paikallisen betan varmistukset.
+
+## V2.11.1
+Katso V2111_ASENNUS_FI.md: raffle-avaus ja varareitti, Creator Connections ilman henkilökohtaisia linkityksiä.

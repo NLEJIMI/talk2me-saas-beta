@@ -1,0 +1,9 @@
+......
+----------------------------------------------------------------------
+Ran 6 tests in 5.942s
+
+OK
+
+Creator tabs, member identities, popup/fallback logic (simulated window), raffle route, stable source, mobile: OK; zero page errors
+
+Browser network navigation blocked by test environment; popup and fallback tested with simulated window, UI via local API bridge. JavaScript and Python syntax checks passed.

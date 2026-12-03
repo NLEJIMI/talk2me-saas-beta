@@ -58,6 +58,6 @@ class BetaTest(unittest.TestCase):
   def call(path,token='',data=None,origin=None):
    conn=http.client.HTTPConnection('127.0.0.1',app.server_port,timeout=10);conn.request('GET' if data is None else 'POST',path,None if data is None else json.dumps(data),{'Cookie':'t2beta='+token,'Origin':origin or app.origin,'Content-Type':'application/json'});r=conn.getresponse();out=(r.status,json.loads(r.read()));conn.close();return out
   try:
-   self.assertEqual(call('/health')[1]['build'],'2.11.0-beta');self.assertEqual(call('/ready')[0],200);p='/api/communities/'+self.a+'/live-tools/giveaway';self.assertEqual(call(p)[0],401);self.assertEqual(call(p,self.mt)[0],403);self.assertEqual(call(p,self.xt)[0],404);self.assertEqual(call(p,self.ot,dict(action='add',name='Alice'),'https://wrong.example')[0],403);self.assertEqual(call(p,self.ot,dict(action='add',name='Alice'))[0],200)
+   self.assertEqual(call('/health')[1]['build'],'2.11.1-hotfix');self.assertEqual(call('/ready')[0],200);p='/api/communities/'+self.a+'/live-tools/giveaway';self.assertEqual(call(p)[0],401);self.assertEqual(call(p,self.mt)[0],403);self.assertEqual(call(p,self.xt)[0],404);self.assertEqual(call(p,self.ot,dict(action='add',name='Alice'),'https://wrong.example')[0],403);self.assertEqual(call(p,self.ot,dict(action='add',name='Alice'))[0],200)
   finally:app.shutdown();app.server_close();th.join()
 if __name__=='__main__':unittest.main()
