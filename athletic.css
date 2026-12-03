@@ -1,0 +1,163 @@
+/* TALK2ME Athletic Soft UI v1 — shared product design tokens. All role-specific
+   styles inherit these materials; OBS compositing remains deliberately isolated. */
+:root {
+  color-scheme: dark;
+  --t2-canvas:#22272e; --t2-sidebar:#252b32; --t2-surface:#2d333b;
+  --t2-surface-top:#343a43; --t2-inset:#171c22; --t2-edge:#424952;
+  --t2-text:#f6f7fa; --t2-muted:#b2bdca; --t2-blue:#018dff;
+  --t2-raised: 6px 7px 15px #10131880,-4px -4px 11px #49515b45,inset 0 1px 0 #ffffff0b;
+  --t2-inset-shadow:inset 3px 4px 7px #0e1117b5,inset -2px -2px 5px #4d566238,0 1px 0 #ffffff13;
+  --t2-material:linear-gradient(145deg,#343a43 0%,#2b3139 45%,#282d34 100%);
+  --t2-blue-material:linear-gradient(155deg,#6ac9ff -12%,#168ffc 38%,#0066c5 100%);
+  --t2-display:"Arial Rounded MT Bold","Nunito","Avenir Next Rounded","Comfortaa","Trebuchet MS",system-ui,sans-serif;
+  --t2-body:"Nunito Sans","Avenir Next",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --t2-radius:22px;
+  --ink:var(--t2-canvas);--bg:var(--t2-canvas);--panel:var(--t2-surface);--line:#454d58;
+  --muted:var(--t2-muted);--white:var(--t2-text);--text:var(--t2-text);--blue:var(--t2-blue);
+  --pro-radius:var(--t2-radius);--pro-shadow:var(--t2-raised);
+}
+body,body.workspace-mode,body.member-mode,body.workspace-mode[data-account-kind=member]{background:var(--t2-canvas);color:var(--t2-text);font-family:var(--t2-body);--panel:var(--t2-surface);--line:#454d58;--muted:var(--t2-muted);--white:var(--t2-text);--ink:var(--t2-canvas);--pro-radius:var(--t2-radius);--pro-shadow:var(--t2-raised)}
+body:not(.workspace-mode){background:radial-gradient(ellipse at 75% 4%,#35404c 0,transparent 42%),var(--t2-canvas)}
+body header,body.workspace-mode header,body.member-mode header,body.workspace-mode[data-account-kind=member] header{background:linear-gradient(180deg,#30363e,#272d34);border:0;box-shadow:0 3px 10px #10131875;}
+body.workspace-mode .workspace-layout aside,body.workspace-mode:not(.raffle-mode) .workspace-layout aside,body.member-mode .workspace-layout aside,body.workspace-mode[data-account-kind=member] .workspace-layout aside,body.admin-athletic aside{background:var(--t2-sidebar);border-color:#171b20;box-shadow:inset -1px 0 0 #ffffff09;}
+body.workspace-mode .workspace-layout .content{background:transparent}
+h1,h2,h3,h4,.workspace-mode h2,.workspace-mode h3,.member-mode .member-heading h2,.member-mode .member-card h3,.hub-section-head h3,.heading h1{font-family:var(--t2-display);font-weight:900;letter-spacing:-.045em;color:var(--t2-text);line-height:1.16}
+body.workspace-mode .sectionhead h2,body.workspace-mode [data-page]>.sectionhead h2,.heading h1{font-size:clamp(25px,2.4vw,36px);font-weight:900;letter-spacing:-.045em}
+body.workspace-mode .panel h3,.workspace-mode #owner [data-page] .panel h3,.member-mode .member-card h3{font-weight:850;font-size:18px;letter-spacing:-.035em}
+.hero h1{font-family:var(--t2-display);font-weight:950;letter-spacing:-.055em;line-height:1.02}
+.eyebrow,.period-chip{color:#c3d2e3;letter-spacing:.085em;font-weight:750}
+/* Raised surfaces. Nested settings are intentionally recessed instead of a box inside a box. */
+body .panel,body .member-card,body.workspace-mode .panel,body.workspace-mode .connection-card,body .metric,body.workspace-mode .metric,body .widget-tile,body .feature-card,body .price-card,body .public-section .panel,body .engagement-card,body .giveaway-launch,body .hub-card,body .hub-event-card{background:var(--t2-material);border:1px solid #ffffff08;border-radius:var(--t2-radius);box-shadow:var(--t2-raised);color:var(--t2-text)}
+body.workspace-mode .panel .panel,body .panel .metric,body .data-row .panel{background:#242a31;box-shadow:var(--t2-inset-shadow);border:0;border-radius:16px}
+body.workspace-mode .data-row,body .data-row,body .health-row,body .widget-tile-controls,body .connection-details{border-color:#ffffff12}
+body .panel p,body .member-card p,body .member-footnote,body small,body .muted{color:var(--t2-muted)}
+/* Embossed controls with consistent state; no extra framing for small icons. */
+body button,body .button{border:1px solid #ffffff13;border-radius:13px;font-weight:750;font-family:var(--t2-body);background:var(--t2-blue-material);color:#fff;box-shadow:0 4px 7px #090f176b,inset 0 1px 0 #ffffff38,inset 0 -2px 3px #003e7b55;transition:box-shadow .16s ease,filter .16s ease,transform .16s ease}
+body button:hover,body .button:hover{filter:brightness(1.09);background:var(--t2-blue-material)}
+body button:active,body .button:active{transform:translateY(1px);box-shadow:var(--t2-inset-shadow)}
+body button.outline,body .button.outline,body button.secondary,body .button.secondary{color:#edf1f7;background:linear-gradient(150deg,#3b424c,#2b3139);border-color:#ffffff09;box-shadow:3px 4px 8px #11151b8c,-2px -2px 5px #4f586238,inset 0 1px 0 #ffffff13}
+body button.outline:hover,body .button.outline:hover,body button.secondary:hover{background:linear-gradient(150deg,#434b56,#303741);color:white}
+body button.danger,body .button.danger{background:linear-gradient(150deg,#713840,#44282e);color:#ffdcdf;border-color:#98565b55}
+body button:disabled{opacity:.48;filter:none;transform:none;cursor:not-allowed}
+body input:not([type=checkbox]):not([type=radio]):not([type=color]),body select,body textarea{background:var(--t2-inset);color:#f2f5fa;border:1px solid #ffffff0a;border-radius:12px;box-shadow:var(--t2-inset-shadow);font-family:var(--t2-body)}
+body input::placeholder,body textarea::placeholder{color:#9aa7b5}
+body input[type=checkbox],body input[type=radio]{accent-color:#168ffc}
+body button:focus-visible,body .button:focus-visible,body input:focus-visible,body select:focus-visible,body textarea:focus-visible,body summary:focus-visible,body a:focus-visible{outline:2px solid #8bd1ff;outline-offset:3px}
+body dialog,body .account-dropdown,body .picker-menu{background:linear-gradient(145deg,#353c46,#282e36)!important;color:var(--t2-text);border:1px solid #ffffff16!important;border-radius:21px!important;box-shadow:0 18px 48px #0a0c12ba,inset 0 1px 0 #ffffff15!important}
+body dialog::backdrop{background:#080b10b8;backdrop-filter:blur(4px)}
+/* Bare sculpted vector shapes, lit from top-left. Original platform marks remain recognizable. */
+.athletic-icon{display:inline-block;flex:none;color:#b9c9d9;filter:drop-shadow(-.45px -.65px 0 #f1f7ff66) drop-shadow(1.1px 1.5px 1px #0b111cbd);overflow:visible}
+.athletic-icon path{stroke:none;fill-rule:evenodd;clip-rule:evenodd}
+body .brand-logo,body .connection-top .brand-logo,body .member-platform .brand-logo,body .activity-provider .brand-logo,body .channel-meter-label .brand-logo,body .health-row .brand-logo{background:transparent;border:0;border-radius:0;box-shadow:none;padding:0;filter:drop-shadow(-.5px -.5px 0 #ffffff44) drop-shadow(1px 2px 1px #080b10bb)}
+body .brand-logo.kick{color:#8ce85a}body .brand-logo.twitch{color:#b49aff}body .brand-logo.discord{color:#9ea7ff}body .brand-logo.telegram{color:#60d0f4}
+/* Shared navigation shapes. Active state is recessed with luminous symbol, not a generic box. */
+body.workspace-mode #nav-list button,body.workspace-mode #global-nav button,body.member-mode #member-nav button,body.admin-athletic aside nav button{border:0;background:transparent;box-shadow:none;border-radius:13px;color:#b8c3d0;font-weight:650;filter:none}
+body.workspace-mode #nav-list button.active,body.workspace-mode #global-nav button.active,body.member-mode #member-nav button.active,body.admin-athletic aside nav button.active{background:#1b222b;border:0;border-radius:13px;color:#e3f3ff;box-shadow:var(--t2-inset-shadow),inset 2px 0 0 #168ffc}
+body.workspace-mode #nav-list button:hover,body.workspace-mode #global-nav button:hover,body.member-mode #member-nav button:hover,body.admin-athletic aside nav button:hover{background:#303943;color:#fff;filter:none}
+body.workspace-mode #nav-list button.active svg,body.workspace-mode #global-nav button.active svg,body.member-mode #member-nav button.active svg,body.admin-athletic aside nav button.active svg{color:#72c6ff;filter:drop-shadow(0 1px 2px #111923) drop-shadow(0 0 5px #168ffc70)}
+body.workspace-mode #nav-list button svg,body.workspace-mode #global-nav button svg,body.member-mode #member-nav button svg{width:21px;height:21px;flex-shrink:0}
+body.workspace-mode #studio-subnav,.growth-tabs,.widget-filters{background:#1f242b;box-shadow:var(--t2-inset-shadow);border:0;border-radius:15px;padding:5px;gap:4px;align-items:center}
+body.workspace-mode #studio-subnav button,body .growth-tabs button,body .widget-filters button{border:0;border-radius:11px;background:transparent;box-shadow:none;color:#b9c4d2;padding:9px 13px;font-weight:700;filter:none}
+body.workspace-mode #studio-subnav button.active,body .growth-tabs button.active,body .widget-filters button.active{background:linear-gradient(145deg,#434d59,#313943);color:#f3f9ff;border:0;box-shadow:3px 3px 6px #10141b9c,inset 0 1px 0 #ffffff18}
+/* Creator performance console */
+body.workspace-mode #metrics{gap:17px}
+body.workspace-mode #metrics .pro-kpi{position:relative;overflow:hidden;padding:22px 19px 19px;min-height:145px;border-radius:23px;background:var(--t2-material);box-shadow:var(--t2-raised);border:1px solid #ffffff0a;gap:7px}
+body.workspace-mode #metrics .pro-kpi .kpi-top{padding-right:44px;min-height:21px;display:block}
+body.workspace-mode #metrics .pro-kpi .kpi-top>span:last-child{font-size:12px;color:#c3cdd8;font-weight:750;margin:0;line-height:1.35}
+body.workspace-mode #metrics .pro-kpi .kpi-icon{position:absolute;right:17px;top:18px;width:44px;height:44px;background:transparent;box-shadow:none;border:0;border-radius:0;color:#aabed2;margin:0;display:grid;place-items:center}
+body.workspace-mode #metrics .pro-kpi .kpi-icon svg{width:42px;height:42px;filter:drop-shadow(-1px -1px 0 #c6d9ea60) drop-shadow(3px 4px 3px #0b0e16b0)}
+body.workspace-mode #metrics .pro-kpi:nth-child(2) .kpi-icon{color:#a0d9c5}body.workspace-mode #metrics .pro-kpi:nth-child(3){background:radial-gradient(ellipse at 95% 0,#24588a60,transparent 80%),var(--t2-material)}body.workspace-mode #metrics .pro-kpi:nth-child(3) .kpi-icon{color:#55baff}body.workspace-mode #metrics .pro-kpi:nth-child(4) .kpi-icon{color:#b5c5e1}
+body.workspace-mode #metrics .pro-kpi>b,.trend-value strong,body.admin-athletic .metric strong{font-family:var(--t2-display);font-weight:950;letter-spacing:-.06em;font-size:clamp(32px,3vw,46px);line-height:1.12;font-variant-numeric:tabular-nums;color:#f8faff;text-shadow:0 2px 2px #080b1050;margin-top:3px;overflow-wrap:anywhere}
+body.workspace-mode #metrics .pro-kpi small{font-size:11px;line-height:1.3;color:#b3bfce}
+body .creator-insights{gap:20px}body .creator-insights .panel{padding:22px}
+.trend-chart{background:repeating-linear-gradient(to top,#ffffff12 0 1px,transparent 1px 33.333%);border-bottom-color:#77818c65;height:155px;padding:0 4px;gap:9px}
+.trend-bar{border-radius:8px 8px 3px 3px;background:linear-gradient(90deg,#0066c5,#1e9eff 24%,#64caff 65%,#0a78dc 100%);box-shadow:inset 0 2px 0 #b8eaff7c,3px 3px 6px #0b111b66;position:relative;min-width:0}
+.trend-bar[style*="0%"]{min-height:0} .trend-col:hover .trend-bar{filter:brightness(1.16)}
+.trend-labels,.trend-value span,.health-label span,.overview-other{color:#b5c0ce}
+.channel-meter{padding:8px 0;gap:8px}.channel-meter-label{font-size:13px}.channel-meter-label strong{font-weight:800;color:#f1f4fa}
+/* Recessed rails, including browser-native progress and every platform color. */
+body progress,body .channel-meter progress,body #overview-health progress,body.member-mode .member-progress-row progress{--rail-color:#018dff;--rail-light:#76ccff;--rail-dark:#0061bc;display:block;width:100%;height:13px;appearance:none;border:0;border-radius:20px;background:#171c22;box-shadow:var(--t2-inset-shadow);overflow:hidden;padding:2px}
+body progress::-webkit-progress-bar,body .channel-meter progress::-webkit-progress-bar,body #overview-health progress::-webkit-progress-bar{background:transparent;border-radius:20px}
+body progress::-webkit-progress-value,body .channel-meter progress::-webkit-progress-value,body #overview-health progress::-webkit-progress-value,body.member-mode .member-progress-row progress::-webkit-progress-value{background:linear-gradient(180deg,var(--rail-light),var(--rail-color) 45%,var(--rail-dark))!important;border-radius:20px;box-shadow:inset 0 1px 0 #ffffff50,0 1px 2px #0b0f18a0}
+body progress::-moz-progress-bar,body.member-mode .member-progress-row progress::-moz-progress-bar{background:linear-gradient(180deg,var(--rail-light),var(--rail-color) 45%,var(--rail-dark))!important;border-radius:20px;box-shadow:inset 0 1px 0 #ffffff50}
+body progress.progress-kick{--rail-light:#c2f79c;--rail-color:#79d548;--rail-dark:#459a26}body progress.progress-twitch{--rail-light:#d3bcff;--rail-color:#a88af5;--rail-dark:#7954ce}body progress.progress-discord{--rail-light:#c3c9ff;--rail-color:#929cff;--rail-dark:#6369d6}body progress.progress-telegram{--rail-light:#a2e7ff;--rail-color:#42bce9;--rail-dark:#168cbd}
+body #overview-health progress{height:16px}.health-label{margin-bottom:9px}.health-row{padding:10px 0}
+body .shortcut-list button{border-radius:13px;background:linear-gradient(145deg,#343b44,#2a3038);box-shadow:3px 3px 7px #11151a80,inset 0 1px 0 #ffffff13;border:0;padding:12px}.shortcut-list button>.athletic-icon{width:27px;height:27px;color:#8dc9f7}
+/* Member: richer visual hierarchy, compact athletic type and community-specific identity */
+body.member-mode .dashboard-main .community-hero{min-height:172px!important;border-radius:25px;border:0!important;box-shadow:var(--t2-raised);background:radial-gradient(ellipse at 88% 5%,color-mix(in srgb,var(--community-accent,#018dff) 28%,#313a45),transparent 74%),linear-gradient(125deg,#394550,#20272f)}
+body.member-mode .dashboard-main .community-hero:has(#banner:not([hidden])){background:#28313b}body.member-mode .community-hero:has(#banner:not([hidden])):before{background:linear-gradient(0deg,#10151ded,transparent 95%)}
+body.member-mode .dashboard-main .community-info h1{font-family:var(--t2-display);font-weight:950;font-size:clamp(30px,3.8vw,42px);letter-spacing:-.055em}
+body.member-mode .dashboard-main .community-info #logo,body.member-mode .dashboard-main .community-info #logo-fallback{border:1px solid #ffffff20;border-radius:19px;box-shadow:4px 5px 10px #0b0d13aa,-2px -2px 5px #ffffff18}
+body.member-mode .dashboard-main .member-stat{background:var(--t2-material);border:0;border-radius:20px;box-shadow:var(--t2-raised);padding:17px}
+body.member-mode .dashboard-main .member-stat-xp{background:radial-gradient(ellipse at 95% 0%,#4faeff55,transparent 70%),linear-gradient(145deg,#24476a,#293746 75%);box-shadow:var(--t2-raised),inset 0 1px 0 #8accff30}
+body.member-mode .dashboard-main .member-stat strong{font-family:var(--t2-display);font-size:clamp(27px,3vw,42px);font-weight:950;letter-spacing:-.06em;color:#fff;line-height:1.15;text-shadow:1px 2px 2px #0d142280;overflow-wrap:anywhere}
+body.member-mode .dashboard-main .member-stat small{color:#d2dce8;line-height:1.25;font-weight:700}body.member-mode .dashboard-main .member-stat small svg{width:20px;height:20px}
+body.member-mode .member-card,body.member-mode .dashboard-rail .member-card{background:var(--t2-material);border:1px solid #ffffff08;border-radius:24px;box-shadow:var(--t2-raised);padding:20px}
+body.member-mode .daily-goal{padding:12px 0 18px;gap:17px}.goal-ring,body.member-mode .dashboard-lower .goal-ring{width:98px;height:98px;flex:0 0 98px;background:conic-gradient(#67c7ff 0%,#018dff var(--goal),#181d23 var(--goal),#181d23 100%);box-shadow:var(--t2-inset-shadow),3px 4px 7px #10151b80;padding:5px;border:3px solid #232a31;position:relative}
+.goal-ring:before{inset:8px;background:linear-gradient(150deg,#39434f,#242c35);box-shadow:3px 4px 8px #0e1219a8,inset 0 1px 0 #ffffff20}
+.goal-ring span,body.member-mode .dashboard-lower .goal-ring span{font-family:var(--t2-display);font-size:25px;font-weight:950;letter-spacing:-.055em;color:#f1f9ff}
+body.member-mode .member-progress-row{padding:10px 0}.member-progress-label{font-size:13px;color:#d4deea}
+body.member-mode .podium-avatar{border:0;background:linear-gradient(145deg,#687580,#39444f);box-shadow:3px 5px 8px #0c1018a8,inset 0 1px 0 #ffffff50;color:#f0f3f7}
+body.member-mode .place-1 .podium-avatar{background:linear-gradient(150deg,#f6df9d,#99702e);color:#292017;box-shadow:3px 5px 8px #0c1018a8,inset 0 1px 0 #ffffff90}
+body.member-mode .place-3 .podium-avatar{background:linear-gradient(150deg,#e1b194,#81513c);color:#271810}
+body.member-mode .podium-base,body.member-mode .dashboard-rail .podium-base{height:45px;border:0;border-radius:12px 12px 7px 7px;background:linear-gradient(120deg,#8593a2,#4a5664 57%,#3a444f);box-shadow:inset 0 3px 0 #ffffff38,inset -4px -4px 6px #0b131b50,3px 5px 8px #10141c88;color:#f4f7fb;font-family:var(--t2-display);font-weight:900;font-size:18px}
+body.member-mode .place-1 .podium-base,body.member-mode .dashboard-rail .place-1 .podium-base{height:65px;background:linear-gradient(120deg,#f4d18a,#bb883d 54%,#795423);color:#241b0c}
+body.member-mode .place-3 .podium-base,body.member-mode .dashboard-rail .place-3 .podium-base{height:34px;background:linear-gradient(120deg,#e4ab87,#a26a4c 56%,#784d38);color:#2c1b15}
+body.member-mode .podium-crown{color:#f9d68b;fill:currentColor}body.member-mode .podium-name{font-weight:800}.podium-xp{font-weight:750}
+body.member-mode .mission-card-icon,body.workspace-mode[data-account-kind=member] .mission-card-icon{width:39px;height:39px;padding:0;background:transparent;border:0;border-radius:0;color:#9dd6ff;box-shadow:none}
+body .community-picker summary{background:var(--t2-material);border:0;box-shadow:var(--t2-raised);border-radius:16px;padding:7px 12px}body .picker-avatar{border-radius:12px;box-shadow:2px 3px 5px #0c1018a0,inset 0 1px 0 #ffffff22}
+body .picker-menu .picker-option{border-radius:12px;border:0;box-shadow:none;background:transparent}body .picker-menu .picker-option:hover,body .picker-menu .picker-option[aria-current=true]{background:#202832;box-shadow:var(--t2-inset-shadow)}
+body.workspace-mode[data-account-kind=member] .hub-card,body.workspace-mode[data-account-kind=member] .hub-event-card{border:0;border-radius:21px;background:radial-gradient(ellipse at 90% 0%,color-mix(in srgb,var(--card-accent,#018dff) 18%,#343a43),transparent 72%),var(--t2-material);box-shadow:var(--t2-raised)}
+body .hub-empty{background:#242a31;box-shadow:var(--t2-inset-shadow);border:0;border-radius:16px;color:#c0cad6}
+/* Widget gallery / giveaway / switches */
+body .widget-tile{min-height:190px;padding:18px}body .widget-tile:hover{background:linear-gradient(145deg,#3a414c,#2d333c);border-color:#ffffff18}
+body .widget-tile strong{font-family:var(--t2-display);font-size:18px;font-weight:900;letter-spacing:-.035em}
+body .widget-mark,body .giveaway-launch .widget-mark{background:none;border:0;box-shadow:none;border-radius:0;width:44px;height:44px;color:#9fc5e4}body .widget-mark svg{width:42px;height:42px}
+body .widget-status{background:#20262e;border:0;color:#c1ccd9;box-shadow:var(--t2-inset-shadow);border-radius:20px;padding:5px 9px}body .widget-status.enabled{background:#20382e;color:#a6e8c1}
+body.workspace-mode .widget-tile-controls .widget-gear{border:0;background:transparent;box-shadow:none;width:36px;height:36px;padding:6px;color:#b9cbdc}body .widget-gear svg{width:24px;height:24px}
+body.workspace-mode .widget-tile-controls .widget-toggle{background:#171d24;box-shadow:var(--t2-inset-shadow);border:0;width:46px;min-width:46px;flex-basis:46px;height:26px;min-height:26px;border-radius:30px}
+body.workspace-mode .widget-tile-controls .widget-toggle[aria-checked=true]{background:linear-gradient(180deg,#0757a1,#168ffc);box-shadow:inset 0 2px 4px #062e5c,0 1px 0 #ffffff25}
+body.workspace-mode .widget-tile-controls .widget-toggle span{width:20px;height:20px;top:3px;left:3px;background:linear-gradient(145deg,#ffffff,#c3d1df);box-shadow:1px 2px 3px #0b1019aa,inset 0 1px 0 #fff;border:0}
+body.workspace-mode .widget-tile-controls .widget-toggle[aria-checked=true] span{transform:translateX(20px)}
+body.raffle-mode #live-tool-detail .panel{border-radius:20px;background:var(--t2-material)}
+/* Platform admin is calmer; the same components are used without member hero emphasis. */
+body.admin-athletic aside nav button{display:flex;align-items:center;gap:10px}body.admin-athletic aside nav button svg{width:20px;height:20px}
+body.admin-athletic .metric{padding:18px;position:relative;overflow:hidden}body.admin-athletic .metric>.athletic-icon{position:absolute;top:15px;right:15px;width:33px;height:33px;color:#a9c5de}body.admin-athletic .metric>span{padding-right:35px;color:#c3cdd8;font-weight:700}body.admin-athletic .metric strong{font-size:32px}
+body.admin-athletic table,body table{color:var(--t2-text)}body.admin-athletic th,body th{color:#c2cdda}body.admin-athletic td,body.admin-athletic th,body td,body th{border-color:#ffffff14}
+/* Marketing / join / authentication inherit the same surfaces, not dashboard geometry. */
+body .hero em{color:#6ac9ff}body .hero .button,body .hero button{border-radius:16px}body .public-section .panel,body .feature-card,body .price-card{border-radius:24px}
+@media(max-width:760px){
+ body.workspace-mode #metrics{gap:11px}body.workspace-mode #metrics .pro-kpi{padding:14px 12px;min-height:115px;border-radius:18px}body.workspace-mode #metrics .pro-kpi .kpi-top{padding-right:30px}body.workspace-mode #metrics .pro-kpi .kpi-icon{right:10px;top:12px;width:27px;height:27px}body.workspace-mode #metrics .pro-kpi .kpi-icon svg{width:27px;height:27px}body.workspace-mode #metrics .pro-kpi .kpi-top>span:last-child{font-size:11px}body.workspace-mode #metrics .pro-kpi>b{font-size:31px}
+ body .creator-insights .panel{padding:16px}.trend-chart{height:120px;gap:4px}body.workspace-mode #nav-list button svg{width:15px;height:15px}body.workspace-mode #studio-subnav{border-radius:13px;gap:2px}body.workspace-mode #studio-subnav button{padding:8px 10px}
+ body.member-mode .dashboard-main .community-hero{min-height:145px!important;border-radius:20px}body.member-mode .dashboard-main .member-stat{padding:11px 8px;border-radius:16px}body.member-mode .dashboard-main .member-stat small{font-size:10px;gap:4px}body.member-mode .dashboard-main .member-stat small svg{width:14px;height:14px}body.member-mode .dashboard-main .member-stat strong{font-size:27px}body.member-mode .member-card,body.member-mode .dashboard-rail .member-card{padding:16px;border-radius:20px}.goal-ring,body.member-mode .dashboard-lower .goal-ring{width:80px;height:80px;flex-basis:80px}.goal-ring span,body.member-mode .dashboard-lower .goal-ring span{font-size:21px}
+ body.member-mode #member-nav{background:linear-gradient(145deg,#343b44,#262d35);border:0;border-radius:21px 21px 0 0;box-shadow:0 -4px 18px #10141b90;padding:8px 6px max(8px,env(safe-area-inset-bottom))}body.member-mode #member-nav button,body.member-mode #member-nav button.active{padding:6px 1px;font-size:9px;min-height:50px;border-radius:12px}body.member-mode #member-nav button.active{box-shadow:var(--t2-inset-shadow)}body.member-mode #member-nav button svg{width:20px;height:20px}
+ body .widget-tile{padding:14px;min-height:170px}body .widget-tile strong{font-size:16px}body .widget-mark svg{width:35px;height:35px}body .panel,body.workspace-mode .panel{border-radius:19px}body .community-picker summary{padding:5px 8px;border-radius:12px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation-duration:.01ms!important;scroll-behavior:auto!important}}
+/* Final product polish: weight, visual signature and consistent public previews. */
+body h1,body h2,body h3,body h4,body .hero h1,body.workspace-mode .sectionhead h2,body .heading h1,body.member-mode .member-heading h2{font-weight:950;-webkit-text-stroke:.45px currentColor}
+body .hero h1{-webkit-text-stroke:1px currentColor}body.workspace-mode #metrics .pro-kpi>b,body .trend-value strong,body.member-mode .dashboard-main .member-stat strong,body.admin-athletic .metric strong{-webkit-text-stroke:.4px currentColor}
+body .widget-tile strong{-webkit-text-stroke:.25px currentColor}
+body.workspace-mode #metrics .pro-kpi .kpi-icon svg{color:inherit}
+body.member-mode .dashboard-main .member-stat-grid{grid-template-columns:1.35fr 1fr 1fr}
+body.member-mode .dashboard-main .member-stat-xp{position:relative;overflow:hidden;padding-right:60px}
+body.member-mode .dashboard-main .member-stat-xp .xp-emblem{position:absolute;right:13px;top:50%;transform:translateY(-50%);width:45px;height:45px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(140deg,#5faeff,#0e65bc);box-shadow:3px 4px 8px #081a2eab,inset 0 2px 2px #c9eeff70,inset -2px -3px 6px #003d8c88;color:#ecf7ff;pointer-events:none}
+body.member-mode .dashboard-main .member-stat-xp .xp-emblem svg{width:26px;height:26px;color:#e3f4ff}
+body.member-mode .dashboard-main .member-stat-xp small[data-pro-icon] svg{display:none}
+body.member-mode .dashboard-main .member-stat-xp>strong{font-size:clamp(28px,3vw,40px)}
+body.member-mode .member-progress-row progress.progress-kick::-webkit-progress-value,body.member-mode .member-progress-row progress.progress-twitch::-webkit-progress-value,body.member-mode .member-progress-row progress.progress-discord::-webkit-progress-value,body.member-mode .member-progress-row progress.progress-telegram::-webkit-progress-value{background:linear-gradient(180deg,var(--rail-light),var(--rail-color) 45%,var(--rail-dark))!important;box-shadow:inset 0 1px 0 #ffffff60,0 1px 2px #0b0f18a0}
+body.member-mode .member-progress-row progress.progress-kick::-moz-progress-bar,body.member-mode .member-progress-row progress.progress-twitch::-moz-progress-bar,body.member-mode .member-progress-row progress.progress-discord::-moz-progress-bar,body.member-mode .member-progress-row progress.progress-telegram::-moz-progress-bar{background:linear-gradient(180deg,var(--rail-light),var(--rail-color) 45%,var(--rail-dark))!important}
+body.member-mode .dashboard-rail .podium-avatar{background:linear-gradient(145deg,#687580,#39444f);border:0;box-shadow:3px 4px 7px #0b0f17a0,inset 0 1px 0 #ffffff50}body.member-mode .dashboard-rail .place-1 .podium-avatar{background:linear-gradient(145deg,#f6df9d,#99702e);color:#292017}body.member-mode .dashboard-rail .place-3 .podium-avatar{background:linear-gradient(145deg,#e1b194,#81513c);color:#271810}
+body.member-mode .member-rank-row.is-me{background:linear-gradient(145deg,#344c63,#243544)!important;box-shadow:inset 0 1px 0 #ffffff0f;border-radius:13px}
+body .member-tag,body .period-chip{border:0;background:#222931;box-shadow:var(--t2-inset-shadow);border-radius:11px;color:#cad4e0}
+body .v25-features article{background:var(--t2-material);border:0;border-radius:23px;box-shadow:var(--t2-raised);padding:22px}body .v25-features h3{font-weight:900}body .feature-icon{display:inline-flex;color:#9ac8ef;width:36px;height:36px}body .feature-icon svg{width:36px;height:36px}
+body .preview-phone{background:linear-gradient(145deg,#2c333b,#20252b);border:3px solid #57616d;border-radius:28px;box-shadow:9px 16px 27px #0b1017a0,inset 0 1px 0 #ffffff22}body .preview-tile{background:var(--t2-material);border:0;border-radius:14px;box-shadow:3px 4px 8px #0b0f15a0,-2px -2px 4px #4c55613d}body .preview-bar{height:9px;border-radius:9px;background:#171c22;box-shadow:var(--t2-inset-shadow);padding:1px}body .preview-bar i{background:var(--t2-blue-material);border-radius:8px;box-shadow:inset 0 1px 0 #ffffff50}body .preview-phone .preview-tile strong{font-family:var(--t2-display);font-weight:950;-webkit-text-stroke:.35px currentColor}body .platform-pill{background:#242c35;border:0;border-radius:10px;box-shadow:var(--t2-inset-shadow)}body .platform-pill .brand-logo,body .preview-line .brand-logo{background:transparent;border:0}
+body .preview-line{border-color:#ffffff12}body .preview-nav{color:#c3ceda;border-color:#ffffff15}
+@media(max-width:760px){body.member-mode .dashboard-main .member-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}body.member-mode .dashboard-main .member-stat-xp{grid-column:1/-1;padding:15px 90px 15px 17px}body.member-mode .dashboard-main .member-stat-xp>strong{font-size:40px}body.member-mode .dashboard-main .member-stat-xp .xp-emblem{width:67px;height:67px;right:20px}body.member-mode .dashboard-main .member-stat-xp .xp-emblem svg{width:37px;height:37px}body.member-mode .dashboard-main .member-stat-xp small{font-size:12px}body.member-mode .dashboard-main .member-stat:not(.member-stat-xp){padding:12px 14px}body.member-mode .dashboard-main .member-stat strong{font-size:29px}}
+body .ranking-switch{background:#1b2229;border:0;border-radius:13px;box-shadow:var(--t2-inset-shadow);padding:4px;gap:4px}body .ranking-switch button{background:transparent;border:0;box-shadow:none;border-radius:10px;color:#c3ceda}body .ranking-switch button.active{background:linear-gradient(145deg,#42566a,#2c3c4c);color:#eaf6ff;box-shadow:3px 3px 6px #10141b9c,inset 0 1px 0 #ffffff20}
+/* All icons use the same material highlight and shade, without bitmap rendering. */
+.athletic-icon .emboss-top{stop-color:currentColor;stop-color:color-mix(in srgb,currentColor 72%,#ffffff)}.athletic-icon .emboss-mid{stop-color:currentColor}.athletic-icon .emboss-bottom{stop-color:currentColor;stop-color:color-mix(in srgb,currentColor 78%,#121a24)}
+body.member-mode .member-progress-row progress.progress-kick{--rail-light:#c2f79c;--rail-color:#79d548;--rail-dark:#459a26}body.member-mode .member-progress-row progress.progress-twitch{--rail-light:#d3bcff;--rail-color:#a88af5;--rail-dark:#7954ce}body.member-mode .member-progress-row progress.progress-discord{--rail-light:#c3c9ff;--rail-color:#929cff;--rail-dark:#6369d6}body.member-mode .member-progress-row progress.progress-telegram{--rail-light:#a2e7ff;--rail-color:#42bce9;--rail-dark:#168cbd}
+body.member-mode .ranking-switch{background:#1b2229;border:0;border-radius:13px;box-shadow:var(--t2-inset-shadow)}body.member-mode .ranking-switch button.active{background:linear-gradient(145deg,#42566a,#2c3c4c);color:#eaf6ff;border-radius:10px;box-shadow:3px 3px 6px #10141b9c,inset 0 1px 0 #ffffff20}
+body.member-mode .mission-mini{background:#232b34;border:0;border-radius:10px;padding:10px 8px;box-shadow:var(--t2-inset-shadow)}body .engagement-item{background:#232930;border:0;box-shadow:var(--t2-inset-shadow);border-radius:16px}body .account-avatar{border-radius:12px!important;background:linear-gradient(145deg,#38556f,#263b4e)!important;box-shadow:2px 3px 4px #0e141b99,inset 0 1px 0 #ffffff22}
+body .member-card button.member-wide{background:linear-gradient(145deg,#3b424c,#2b3139);border:0;box-shadow:3px 4px 8px #11151b8c,-2px -2px 5px #4f586238,inset 0 1px 0 #ffffff13;color:#e3edf8}
