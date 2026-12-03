@@ -1,0 +1,7 @@
+V2.4.0 validation
+- python -m unittest test_foundation test_studio test_activity test_shared_telegram test_member test_missions: 35 tests, OK (29 prior, 6 new)
+- node --check ui.js: OK
+- python -m py_compile missions.py server.py: OK
+- test_engagement_ui_optional.py: PASS, Chromium + real local HTTP and SQLite via bridge. Browser direct external network not used. Creator publishing, member check-in, weekly vote, daily quiz, ranking, contest entry, winner selection and delivery notice, community isolation, 390px mobile layout, no JS errors.
+- SHA-256 comparison of activity.py, studio.py, platform_db.py against V2.3.0 worktree: identical. These files are not included in the patch.
+- Live Railway deployment, real provider connections and security audit not performed.

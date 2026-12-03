@@ -1,0 +1,202 @@
+"""Tenant-scoped missions and contests. No external provider calls."""
+import json, hashlib, hmac, secrets, uuid
+from datetime import datetime, timezone, timedelta
+from platform_db import Problem, clean, now
+from activity import ActivityPlatform, utc_day
+
+SCHEMA='''
+CREATE TABLE IF NOT EXISTS mission_defs (
+ id TEXT PRIMARY KEY, community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,
+ kind TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, xp INTEGER NOT NULL,
+ start_day TEXT NOT NULL, end_day TEXT NOT NULL, options TEXT NOT NULL, answer INTEGER,
+ code_hash TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS mission_tenant ON mission_defs(community_id,archived,start_day,end_day);
+CREATE TABLE IF NOT EXISTS mission_claims (
+ mission_id TEXT NOT NULL REFERENCES mission_defs(id) ON DELETE CASCADE,
+ account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+ period TEXT NOT NULL, choice INTEGER, xp INTEGER NOT NULL, created INTEGER NOT NULL,
+ PRIMARY KEY(mission_id,account_id,period));
+CREATE TABLE IF NOT EXISTS contest_defs (
+ id TEXT PRIMARY KEY, community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,
+ title TEXT NOT NULL, description TEXT NOT NULL, prize TEXT NOT NULL, visibility TEXT NOT NULL,
+ start_day TEXT NOT NULL, end_day TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS contest_tenant ON contest_defs(community_id,archived,start_day,end_day);
+CREATE TABLE IF NOT EXISTS contest_entries (
+ contest_id TEXT NOT NULL REFERENCES contest_defs(id) ON DELETE CASCADE,
+ account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+ submission TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(contest_id,account_id));
+CREATE TABLE IF NOT EXISTS contest_winners (
+ contest_id TEXT NOT NULL, account_id TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0,
+ created INTEGER NOT NULL, delivered_at INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(contest_id,account_id), FOREIGN KEY(contest_id,account_id) REFERENCES contest_entries(contest_id,account_id) ON DELETE CASCADE);
+'''
+KINDS=('checkin','poll','quiz','hotkey','custom')
+
+def day(v):
+    if not isinstance(v,str):raise Problem(400,'Use a UTC date (YYYY-MM-DD)')
+    try:d=datetime.strptime(v,'%Y-%m-%d').date()
+    except ValueError:raise Problem(400,'Invalid date')
+    if d.isoformat()!=v:raise Problem(400,'Invalid date')
+    return d
+
+def dates(data,kind=None):
+    start,end=day(data.get('start_day')),day(data.get('end_day'))
+    if end<start or (end-start).days>366:raise Problem(400,'Date range must be 1–367 days')
+    if kind in ('quiz','hotkey') and start!=end:raise Problem(400,'Daily quiz and stream hotkey must use one date')
+    if kind=='poll' and (start.weekday()!=0 or end!=start+timedelta(days=6)):raise Problem(400,'Weekly poll must run Monday through Sunday (UTC)')
+    return start.isoformat(),end.isoformat()
+
+def period(r,today):
+    if r['kind']=='poll':
+        iso=day(today).isocalendar();return f'{iso.year}-W{iso.week:02d}'
+    return today
+
+def code_digest(mid,code):return hashlib.sha256((mid+'\0'+code).encode()).hexdigest()
+
+def active(r,today):return not r['archived'] and r['start_day']<=today<=r['end_day']
+
+class MissionsPlatform(ActivityPlatform):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        with self.db() as c:c.executescript(SCHEMA)
+
+    def analytics(self,aid,tid,m):
+        from studio import month_value
+        m=month_value(m);out=super().analytics(aid,tid,m)
+        with self.db() as c:
+            self.require(c,aid,tid,True)
+            row=c.execute("SELECT COALESCE(SUM(xp),0) xp,COUNT(DISTINCT account_id) members FROM xp_daily WHERE community_id=? AND provider='missions' AND substr(day,1,7)=?",(tid,m)).fetchone()
+            count=c.execute("SELECT count(*) FROM mission_claims a JOIN mission_defs d ON d.id=a.mission_id WHERE d.community_id=? AND strftime('%Y-%m',a.created,'unixepoch')=?",(tid,m)).fetchone()[0]
+        return out+[dict(provider='missions',xp=row['xp'],members=row['members'],messages=0,completions=count)]
+
+    def mission_list(self,aid,tid,owner=False):
+        today=utc_day(now())
+        with self.db() as c:
+            self.require(c,aid,tid,owner)
+            rows=c.execute('SELECT * FROM mission_defs WHERE community_id=? '+('' if owner else 'AND archived=0 AND start_day<=? AND end_day>=?')+' ORDER BY created DESC,id LIMIT 200',(tid,) if owner else (tid,today,today)).fetchall()
+            out=[]
+            for r in rows:
+                p=period(r,today);claim=c.execute('SELECT choice,xp FROM mission_claims WHERE mission_id=? AND account_id=? AND period=?',(r['id'],aid,p)).fetchone()
+                if not claim and not owner and r['kind']!='custom':
+                    claim=c.execute('SELECT a.choice,a.xp FROM mission_claims a JOIN mission_defs m ON m.id=a.mission_id WHERE m.community_id=? AND m.kind=? AND a.account_id=? AND a.period=?',(tid,r['kind'],aid,p)).fetchone()
+                v={k:r[k] for k in ('id','kind','title','description','xp','start_day','end_day','archived')};v.update(options=json.loads(r['options']),active=active(r,today),completed=claim is not None,earned=claim['xp'] if claim else 0)
+                if owner:
+                    v['answer']=r['answer'];v['has_code']=bool(r['code_hash']);v['completions']=c.execute('SELECT count(*) FROM mission_claims WHERE mission_id=?',(r['id'],)).fetchone()[0]
+                if r['kind']=='poll' and (owner or claim):
+                    counts={x['choice']:x['n'] for x in c.execute('SELECT choice,count(*) n FROM mission_claims WHERE mission_id=? GROUP BY choice',(r['id'],))};v['votes']=[counts.get(i,0) for i in range(len(v['options']))]
+                out.append(v)
+            return out
+
+    def mission_create(self,aid,tid,data):
+        kind=data.get('kind');xp=data.get('xp');mid=uuid.uuid4().hex
+        if kind not in KINDS or type(xp) is not int or not 0<=xp<=500:raise Problem(400,'Invalid mission type or XP (0–500)')
+        title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description',''),0,1000,'description');start,end=dates(data,kind)
+        options=[];answer=None;ch=''
+        if kind in ('poll','quiz'):
+            raw=data.get('options')
+            if not isinstance(raw,list) or not 2<=len(raw)<=6:raise Problem(400,'Provide 2–6 choices')
+            options=[clean(x,1,160,'choice') for x in raw]
+            if len(set(x.casefold() for x in options))!=len(options):raise Problem(400,'Choices must be different')
+            if kind=='quiz':
+                answer=data.get('answer')
+                if type(answer) is not int or not 0<=answer<len(options):raise Problem(400,'Select the correct answer')
+        if kind=='hotkey':ch=code_digest(mid,clean(data.get('code'),4,64,'hotkey').casefold())
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
+            if c.execute('SELECT count(*) FROM mission_defs WHERE community_id=? AND archived=0',(tid,)).fetchone()[0]>=100:raise Problem(409,'Archive old missions first')
+            if kind!='custom' and c.execute('SELECT 1 FROM mission_defs WHERE community_id=? AND kind=? AND archived=0 AND start_day<=? AND end_day>=?',(tid,kind,end,start)).fetchone():raise Problem(409,'This mission type already exists for the selected dates')
+            c.execute('INSERT INTO mission_defs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(mid,tid,kind,title,desc,xp,start,end,json.dumps(options),answer,ch,0,now()));self.audit(c,tid,aid,'mission.create')
+        return {'id':mid}
+
+    def mission_archive(self,aid,tid,mid):
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
+            if not c.execute('UPDATE mission_defs SET archived=1 WHERE community_id=? AND id=?',(tid,mid)).rowcount:raise Problem(404,'Mission not found')
+            self.audit(c,tid,aid,'mission.archive')
+        return {'ok':True}
+
+    def mission_claim(self,aid,tid,data):
+        t=now();today=utc_day(t);mid=data.get('id');choice=None
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid)
+            r=c.execute('SELECT * FROM mission_defs WHERE id=? AND community_id=?',(mid,tid)).fetchone()
+            if not r or not active(r,today):raise Problem(404,'Mission not available')
+            p=period(r,today);kind=r['kind']
+            if c.execute('SELECT 1 FROM mission_claims WHERE mission_id=? AND account_id=? AND period=?',(mid,aid,p)).fetchone():raise Problem(409,'Already completed')
+            # Replacing/archiving a standard mission cannot create a second claim in the same period.
+            if kind!='custom' and c.execute('SELECT 1 FROM mission_claims a JOIN mission_defs m ON m.id=a.mission_id WHERE m.community_id=? AND m.kind=? AND a.account_id=? AND a.period=?',(tid,kind,aid,p)).fetchone():raise Problem(409,'Already completed this mission type for the period')
+            xp=r['xp'];correct=None
+            if kind in ('poll','quiz'):
+                choice=data.get('choice');opts=json.loads(r['options'])
+                if type(choice) is not int or not 0<=choice<len(opts):raise Problem(400,'Choose an answer')
+                if kind=='quiz':correct=choice==r['answer'];xp=xp if correct else 0
+            elif kind=='hotkey':
+                code=clean(data.get('code'),4,64,'hotkey').casefold()
+                if not hmac.compare_digest(code_digest(mid,code),r['code_hash']):raise Problem(400,'Incorrect stream code')
+            c.execute('INSERT INTO mission_claims VALUES(?,?,?,?,?,?)',(mid,aid,p,choice,xp,t))
+            if xp:
+                c.execute('''INSERT INTO xp_daily VALUES(?,?,?,?,?,?,?) ON CONFLICT(community_id,account_id,provider,day) DO UPDATE SET xp=xp+excluded.xp,last_at=excluded.last_at''',(tid,aid,'missions',today,xp,0,t))
+        return {'earned':xp,'correct':correct}
+
+    def contest_create(self,aid,tid,data):
+        title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description'),1,1800,'rules');prize=clean(data.get('prize'),1,300,'prize');vis=data.get('visibility');start,end=dates(data)
+        if vis not in ('public','private'):raise Problem(400,'Invalid visibility')
+        cid=uuid.uuid4().hex
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
+            if c.execute('SELECT count(*) FROM contest_defs WHERE community_id=? AND archived=0',(tid,)).fetchone()[0]>=100:raise Problem(409,'Archive old contests first')
+            c.execute('INSERT INTO contest_defs VALUES(?,?,?,?,?,?,?,?,?,?)',(cid,tid,title,desc,prize,vis,start,end,0,now()));self.audit(c,tid,aid,'contest.create')
+        return {'id':cid}
+
+    def contest_view(self,c,r,aid,owner=False):
+        v={k:r[k] for k in ('id','community_id','title','description','prize','visibility','start_day','end_day','archived')};v['active']=active(r,utc_day(now()));v['community']=c.execute('SELECT name FROM communities WHERE id=?',(r['community_id'],)).fetchone()[0]
+        e=c.execute('SELECT submission FROM contest_entries WHERE contest_id=? AND account_id=?',(r['id'],aid)).fetchone();w=c.execute('SELECT delivered FROM contest_winners WHERE contest_id=? AND account_id=?',(r['id'],aid)).fetchone();v.update(entered=e is not None,submission=e['submission'] if e else '',won=w is not None,delivered=bool(w and w['delivered']))
+        if owner:v['entries']=c.execute('SELECT count(*) FROM contest_entries WHERE contest_id=?',(r['id'],)).fetchone()[0]
+        return v
+
+    def contest_list(self,aid,tid,owner=False):
+        with self.db() as c:
+            self.require(c,aid,tid,owner)
+            return [self.contest_view(c,r,aid,owner) for r in c.execute('SELECT * FROM contest_defs WHERE community_id=? '+('' if owner else 'AND (archived=0 OR id IN (SELECT contest_id FROM contest_winners WHERE account_id=?))')+' ORDER BY created DESC,id LIMIT 200',(tid,) if owner else (tid,aid))]
+
+    def public_contests(self,aid):
+        today=utc_day(now())
+        with self.db() as c:
+            return [self.contest_view(c,r,aid) for r in c.execute('SELECT * FROM contest_defs WHERE visibility=\'public\' AND archived=0 AND start_day<=? AND end_day>=? ORDER BY created DESC,id LIMIT 100',(today,today))]
+
+    def contest_enter(self,aid,tid,data):
+        cid=data.get('id');submission=clean(data.get('submission',''),0,500,'submission')
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid)
+            r=c.execute('SELECT * FROM contest_defs WHERE community_id=? AND id=?',(tid,cid)).fetchone()
+            if not r or not active(r,utc_day(now())):raise Problem(404,'Contest not open')
+            if not c.execute('INSERT OR IGNORE INTO contest_entries VALUES(?,?,?,?)',(cid,aid,submission,now())).rowcount:raise Problem(409,'Already entered')
+        return {'ok':True}
+
+    def contest_entries(self,aid,tid,cid):
+        with self.db() as c:
+            self.require(c,aid,tid,True)
+            if not c.execute('SELECT 1 FROM contest_defs WHERE community_id=? AND id=?',(tid,cid)).fetchone():raise Problem(404,'Contest not found')
+            return [dict(r) for r in c.execute('''SELECT a.id,a.name,e.submission,e.created,w.created won_at,COALESCE(w.delivered,0) delivered FROM contest_entries e JOIN accounts a ON a.id=e.account_id LEFT JOIN contest_winners w ON w.contest_id=e.contest_id AND w.account_id=e.account_id WHERE e.contest_id=? ORDER BY e.created,a.id LIMIT 1000''',(cid,))]
+
+    def contest_manage(self,aid,tid,data):
+        cid=data.get('id');action=data.get('action');target=data.get('account_id')
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
+            r=c.execute('SELECT * FROM contest_defs WHERE community_id=? AND id=?',(tid,cid)).fetchone()
+            if not r:raise Problem(404,'Contest not found')
+            if action=='archive':c.execute('UPDATE contest_defs SET archived=1 WHERE id=?',(cid,))
+            elif action=='winner':
+                if utc_day(now())<=r['end_day'] and not r['archived']:raise Problem(409,'Close entries first (end date or archive)')
+                if not c.execute('SELECT 1 FROM contest_entries WHERE contest_id=? AND account_id=?',(cid,target)).fetchone():raise Problem(404,'Entry not found')
+                if not c.execute('INSERT OR IGNORE INTO contest_winners(contest_id,account_id,created) VALUES(?,?,?)',(cid,target,now())).rowcount:raise Problem(409,'Winner already recorded')
+            elif action=='deliver':
+                if not c.execute('UPDATE contest_winners SET delivered=1,delivered_at=? WHERE contest_id=? AND account_id=? AND delivered=0',(now(),cid,target)).rowcount:raise Problem(409,'No pending prize for this winner')
+            else:raise Problem(400,'Invalid action')
+            self.audit(c,tid,aid,'contest.'+action)
+        return {'ok':True}
+
+    def prize_notices(self,aid,tid):
+        with self.db() as c:
+            self.require(c,aid,tid)
+            return [dict(r) for r in c.execute('''SELECT d.title,d.prize,w.delivered,w.created,w.delivered_at FROM contest_winners w JOIN contest_defs d ON d.id=w.contest_id WHERE d.community_id=? AND w.account_id=? ORDER BY w.created DESC LIMIT 50''',(tid,aid))]

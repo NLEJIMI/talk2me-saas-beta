@@ -3,6 +3,6 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-COPY platform_db.py studio.py activity.py server.py index.html ui.js style.css overlay.html overlay.js overlay.css manifest.webmanifest app-icon-192.png app-icon-512.png brand-talk2me.png ./
+COPY platform_db.py studio.py activity.py missions.py server.py index.html ui.js style.css overlay.html overlay.js overlay.css manifest.webmanifest app-icon-192.png app-icon-512.png brand-talk2me.png ./
 EXPOSE 8000
 CMD ["python","server.py"]

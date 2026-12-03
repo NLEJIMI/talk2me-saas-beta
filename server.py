@@ -7,6 +7,7 @@ from urllib.parse import urlsplit, parse_qs, urlencode
 from platform_db import Platform,Problem
 from studio import StudioPlatform
 from activity import ActivityPlatform
+from missions import MissionsPlatform
 
 HERE=Path(__file__).parent
 CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/"><img src="/brand-talk2me.png" alt="TALK2ME" width="172" height="58"></a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
@@ -103,7 +104,7 @@ class Handler(BaseHTTPRequestHandler):
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.3.0-member'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.4.0-missions'})
             if post and path in ('/api/register','/api/login'):
                 self.server.rate(('auth',self.client_address[0]),30)
                 if path.endswith('register'):
@@ -123,11 +124,23 @@ class Handler(BaseHTTPRequestHandler):
             if post and path=='/api/password':
                 self.server.rate(('password',aid),8)
                 return self.output(200,db.change_password(aid,self.token(),data.get('current_password'),data.get('new_password')))
+            if not post and path=='/api/public-contests' and isinstance(db,MissionsPlatform):return self.output(200,db.public_contests(aid))
             if path=='/api/communities':return self.output(200,db.create(aid,data.get('name'),data.get('slug')) if post else db.list_communities(aid))
             if post and path=='/api/join':return self.output(200,db.join(aid,data.get('code')))
             parts=path.strip('/').split('/')
             if len(parts)>=4 and parts[:2]==['api','communities'] and isinstance(db,StudioPlatform):
                 tid=parts[2];action='/'.join(parts[3:]);query=parse_qs(urlsplit(self.path).query)
+                if isinstance(db,MissionsPlatform):
+                    if action=='missions':
+                        return self.output(200,db.mission_create(aid,tid,data) if post else db.mission_list(aid,tid,query.get('owner',['0'])[0]=='1'))
+                    if post and action=='missions/archive':return self.output(200,db.mission_archive(aid,tid,data.get('id')))
+                    if post and action=='missions/claim':
+                        self.server.rate(('mission-claim',aid),20);return self.output(200,db.mission_claim(aid,tid,data))
+                    if action=='contests':return self.output(200,db.contest_create(aid,tid,data) if post else db.contest_list(aid,tid,query.get('owner',['0'])[0]=='1'))
+                    if post and action=='contests/enter':return self.output(200,db.contest_enter(aid,tid,data))
+                    if not post and action=='contests/entries':return self.output(200,db.contest_entries(aid,tid,query.get('id',[''])[0]))
+                    if post and action=='contests/manage':return self.output(200,db.contest_manage(aid,tid,data))
+                    if not post and action=='prize-notices':return self.output(200,db.prize_notices(aid,tid))
                 if isinstance(db,ActivityPlatform):
                     if post and action=='telegram/start':
                         self.server.rate(('provider',aid),20);return self.output(200,db.telegram_group_start(aid,tid,self.token(),self.server.origin))
@@ -182,7 +195,7 @@ def main():
         mountinfo=Path('/proc/self/mountinfo')
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
-    db=ActivityPlatform(root/'talk2me-beta.sqlite3');db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.3.0 listening on port {port}',flush=True)
+    db=MissionsPlatform(root/'talk2me-beta.sqlite3');db.start_discord();port=int(os.getenv('PORT','8000'))
+    print(f'TALK2ME 2.4.0 listening on port {port}',flush=True)
     App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
 if __name__=='__main__':main()
