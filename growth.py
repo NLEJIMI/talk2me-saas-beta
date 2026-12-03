@@ -126,7 +126,7 @@ class GrowthPlatform(MissionsPlatform):
                 else:
                     if not owner:raise Problem(403,'Community owner required')
                     if action=='settings':
-                        enabled=data.get('enabled');reward=data.get('reward')
+                        enabled=data.get('enabled',bool(r['enabled']));reward=data.get('reward')
                         if type(enabled) is not bool or type(reward) is not int or not 0<=reward<=500:raise Problem(400,'Invalid widget settings')
                         if r['status']=='running' and enabled and reward!=r['reward']:raise Problem(409,'Finish or cancel the round before changing the reward')
                         c.execute("UPDATE widget_last SET enabled=?,reward=?,status=CASE WHEN ?=0 AND status='running' THEN 'idle' ELSE status END WHERE community_id=?",(int(enabled),reward,int(enabled),tid))

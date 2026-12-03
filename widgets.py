@@ -54,8 +54,11 @@ class WidgetPlatform(CorePlatform):
             c.execute('BEGIN IMMEDIATE');owner=self.require(c,aid,tid)=='owner'
             if data is not None:
                 self.require(c,aid,tid,True);k=data.get('kind');enabled=data.get('enabled')
-                if k not in CATALOG or k=='last' or type(enabled) is not bool:raise Problem(400,'Invalid widget settings')
-                old=self._ensure(c,tid,k);cfg=json.loads(old['config']);raw=data.get('config',cfg)
+                if k not in CATALOG or k=='last':raise Problem(400,'Invalid widget settings')
+                old=self._ensure(c,tid,k)
+                if 'enabled' not in data:enabled=bool(old['enabled'])
+                if type(enabled) is not bool:raise Problem(400,'Invalid widget settings')
+                cfg=json.loads(old['config']);raw=data.get('config',cfg)
                 if not isinstance(raw,dict) or set(raw)!=set(cfg):raise Problem(400,'Invalid configuration')
                 for key,val in raw.items():
                     lo,hi={'decision_seconds':(10,60),'entry_seconds':(10,120),'race_seconds':(5,30),'min_bet':(2,10000),'max_bet':(2,10000),'daily_limit':(1,50)}[key]

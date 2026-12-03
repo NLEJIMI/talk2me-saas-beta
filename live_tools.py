@@ -20,6 +20,9 @@ def valid_name(v):
     return isinstance(v,str) and 1<=len(v)<=60 and not any(ord(ch)<32 for ch in v)
 
 class LivePlatform(WidgetPlatform):
+    unified_giveaway=False
+    def _live_animation(self,r):
+        return r['animation'] if self.unified_giveaway else r['kind']
     def __init__(self,*a,**kw):
         super().__init__(*a,**kw)
         with self.db() as c:
@@ -27,14 +30,14 @@ class LivePlatform(WidgetPlatform):
             # A send interrupted by a restart is ambiguous; never send twice automatically.
             c.execute("UPDATE live_outbox SET status='unknown' WHERE status='sending'")
     def _live_ensure(self,c,tid,k):
-        c.execute('INSERT OR IGNORE INTO live_tool(community_id,kind,token,keyword) VALUES(?,?,?,?)',(tid,k,secrets.token_urlsafe(32),'!'+k))
+        c.execute('INSERT OR IGNORE INTO live_tool(community_id,kind,token,keyword) VALUES(?,?,?,?)',(tid,k,secrets.token_urlsafe(32),'!join' if self.unified_giveaway else '!'+k))
     def _live_row(self,c,tid,k):
         return c.execute('SELECT * FROM live_tool WHERE community_id=? AND kind=?',(tid,k)).fetchone()
     def _live_phase(self,c,r,phase,t):
         tid,k,n=r['community_id'],r['kind'],r['round']
         c.execute('UPDATE live_tool SET phase=?,collecting=0,claimed=?,visible=? WHERE community_id=? AND kind=?',(phase,t if phase=='claimed' else None,int(bool(r['visible']) and phase in ('claim_window','claimed')),tid,k))
         c.execute('UPDATE live_history SET status=? WHERE community_id=? AND kind=? AND round=?',(phase,tid,k,n))
-        if phase=='claim_window' and r['winner_id'].startswith('kick:'):
+        if phase=='claim_window' and (r['winner_id'] or '').startswith('kick:'):
             c.execute('INSERT OR IGNORE INTO live_outbox(community_id,kind,round,content) VALUES(?,?,?,?)',(tid,k,n,('@'+r['winner']+' won! Respond in chat within 30 seconds to claim.')[:250]))
         if phase in ('unclaimed','claimed','cancelled'):
             c.execute("UPDATE live_outbox SET status='expired' WHERE community_id=? AND kind=? AND round=? AND status='pending'",(tid,k,n))
@@ -49,14 +52,18 @@ class LivePlatform(WidgetPlatform):
         v=dict(r);v.pop('slots');v.pop('pool');v.pop('winner_id');v['winner']=r['winner'] if r['phase'] not in ('running','collecting') else None
         v['participants']=[dict(x) for x in c.execute('SELECT identity,name FROM live_entry WHERE community_id=? AND kind=? ORDER BY created,identity',(tid,k))]
         v['history']=[dict(x) for x in c.execute("SELECT h.round,CASE WHEN h.status='running' THEN NULL ELSE h.winner END winner,h.entries,h.status,h.created,o.status chat_status FROM live_history h LEFT JOIN live_outbox o USING(community_id,kind,round) WHERE h.community_id=? AND h.kind=? ORDER BY h.round DESC LIMIT 50",(tid,k))]
-        v['title'],v['width'],v['height']=TOOLS[k];v['server_time']=t
+        v['title'],v['width'],v['height']=('Giveaway Studio',1920,1080) if self.unified_giveaway else TOOLS[k];v['animation']=self._live_animation(r);v['server_time']=t
         return v
     def live_tools(self,aid,tid,k=None,data=None):
+        if self.unified_giveaway:
+            if k in ('cards','slots'):raise Problem(410,'This tool was merged into Giveaway Studio')
+            if k=='giveaway':k='cases'
         if k is not None and k not in TOOLS:raise Problem(404,'Tool not found')
+        kinds=('cases',) if self.unified_giveaway else tuple(TOOLS)
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True);t=now()
-            for name in TOOLS:self._live_ensure(c,tid,name)
-            if k is None:return [self._live_view(c,self._live_row(c,tid,name),t) for name in TOOLS]
+            for name in kinds:self._live_ensure(c,tid,name)
+            if k is None:return [self._live_view(c,self._live_row(c,tid,name),t) for name in kinds]
             r=self._live_tick(c,self._live_row(c,tid,k),t)
             if data is None:return self._live_view(c,r,t)
             action=data.get('action');busy=r['phase'] in ('running','claim_window')
@@ -67,6 +74,10 @@ class LivePlatform(WidgetPlatform):
                 if c.execute('SELECT 1 FROM live_tool WHERE community_id=? AND kind<>? AND lower(keyword)=?',(tid,k,keyword.lower())).fetchone():raise Problem(409,'Use a unique hotkey')
                 if keyword.lower() in ('!bj','!hit','!stand','!double','!horse'):raise Problem(400,'Hotkey reserved for mini-games')
                 c.execute('UPDATE live_tool SET keyword=?,duration=?,sound=?,volume=? WHERE community_id=? AND kind=?',(keyword.lower(),duration,int(sound),volume,tid,k))
+                if self.unified_giveaway:
+                    animation=data.get('animation',r['animation'])
+                    if not isinstance(animation,str) or animation not in TOOLS:raise Problem(400,'Unknown animation')
+                    c.execute('UPDATE live_tool SET animation=? WHERE community_id=? AND kind=?',(animation,tid,k))
             elif action in ('open','close','add','remove','reset','draw'):
                 if busy:raise Problem(409,'Finish the current draw first')
                 if action=='open':c.execute('UPDATE live_tool SET collecting=1 WHERE community_id=? AND kind=?',(tid,k))
@@ -83,6 +94,10 @@ class LivePlatform(WidgetPlatform):
                     c.execute('DELETE FROM live_entry WHERE community_id=? AND kind=? AND identity=?',(tid,k,identity))
                 elif action=='reset':c.execute('DELETE FROM live_entry WHERE community_id=? AND kind=?',(tid,k));c.execute("UPDATE live_tool SET collecting=0,visible=0,phase='collecting',started=NULL,ends=NULL,winner=NULL,winner_id=NULL,slots='[]',pool='[]' WHERE community_id=? AND kind=?",(tid,k))
                 elif action=='draw':
+                    if self.unified_giveaway and 'animation' in data:
+                        animation=data['animation']
+                        if not isinstance(animation,str) or animation not in TOOLS:raise Problem(400,'Unknown animation')
+                        c.execute('UPDATE live_tool SET animation=? WHERE community_id=? AND kind=?',(animation,tid,k))
                     for other in c.execute('SELECT * FROM live_tool WHERE community_id=? AND kind<>?',(tid,k)).fetchall():
                         if self._live_tick(c,other,t)['phase'] in ('running','claim_window'):raise Problem(409,'Finish the other live draw first')
                     entries=[dict(x) for x in c.execute('SELECT identity,name FROM live_entry WHERE community_id=? AND kind=?',(tid,k))]
@@ -117,7 +132,7 @@ class LivePlatform(WidgetPlatform):
             for slot in slots:
                 if slot['gold'] and not revealed:slot['name']=None
             color=c.execute('SELECT color FROM community_settings WHERE community_id=?',(r['community_id'],)).fetchone()[0]
-            return dict(visible=bool(r['visible']),reveal_style=r['kind'],round_number=r['round'],phase=r['phase'],duration=r['duration'],started_at=r['started'],ends_at=r['ends'],claimed_at=r['claimed'],server_time=t,reveal_build='1.9.1',claim_seconds=30,slots=slots,reel_names=json.loads(r['pool']),reel_stop_name=r['winner'] if r['kind']=='slots' and r['ends'] and t>=r['ends']-6 else None,winner=r['winner'] if revealed else None,sfx_enabled=bool(r['sound']),sfx_volume=r['volume'],color=color,has_logo=bool(c.execute("SELECT 1 FROM studio_images WHERE community_id=? AND kind='logo'",(r['community_id'],)).fetchone()))
+            return dict(visible=bool(r['visible']),reveal_style=self._live_animation(r),round_number=r['round'],phase=r['phase'],duration=r['duration'],started_at=r['started'],ends_at=r['ends'],claimed_at=r['claimed'],server_time=t,reveal_build='1.9.1',claim_seconds=30,slots=slots,reel_names=json.loads(r['pool']),reel_stop_name=r['winner'] if self._live_animation(r)=='slots' and r['ends'] and t>=r['ends']-6 else None,winner=r['winner'] if revealed else None,sfx_enabled=bool(r['sound']),sfx_volume=r['volume'],color=color,has_logo=bool(c.execute("SELECT 1 FROM studio_images WHERE community_id=? AND kind='logo'",(r['community_id'],)).fetchone()))
     def live_logo(self,token):
         if not re.fullmatch(r'[A-Za-z0-9_-]{43}',token):raise Problem(404,'Overlay not found')
         with self.db() as c:

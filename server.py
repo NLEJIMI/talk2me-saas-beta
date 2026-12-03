@@ -14,6 +14,7 @@ from core import CorePlatform
 from widgets import WidgetPlatform
 from live_tools import LivePlatform
 from growth_completion import GrowthCompletionPlatform
+from beta import BetaPlatform,pre_upgrade_backup
 
 HERE=Path(__file__).parent
 CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/"><img src="/brand-talk2me.png" alt="TALK2ME" width="172" height="58"></a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
@@ -28,7 +29,19 @@ class App(ThreadingHTTPServer):
     daemon_threads=True
     def __init__(self,addr,db,origin,signup_code,secure=True):
         self.platform=db;self.origin=origin.rstrip('/');self.signup_code=signup_code;self.secure=secure
-        self.attempts=defaultdict(deque);self.rate_lock=threading.Lock();super().__init__(addr,Handler)
+        self.attempts=defaultdict(deque);self.rate_lock=threading.Lock();self.stats_lock=threading.Lock();self.stats=[0,0,0];super().__init__(addr,Handler)
+    def record(self,status):
+        with self.stats_lock:
+            self.stats[0]+=1
+            self.stats[1]+=int(status>=500)
+            self.stats[2]+=int(status==429)
+    def start_monitor(self):
+        def loop():
+            while True:
+                time.sleep(60)
+                with self.stats_lock:counts=self.stats[:];self.stats[:]=[0,0,0]
+                print(f'Beta health: requests={counts[0]} server_errors={counts[1]} rate_limited={counts[2]}',flush=True)
+        threading.Thread(target=loop,daemon=True,name='beta-monitor').start()
     def rate(self,key,limit=20):
         with self.rate_lock:
             t=time.monotonic()
@@ -39,12 +52,15 @@ class App(ThreadingHTTPServer):
             if len(q)>=limit:raise Problem(429,'Too many requests; try again shortly')
             q.append(t)
 class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(20);super().setup()
     def log_message(self,fmt,*args):pass # no paths, credentials or invitation codes in logs
     def token(self):
         try:c=SimpleCookie(self.headers.get('Cookie',''));return c['t2beta'].value if 't2beta' in c else ''
         except Exception:return ''
     def cookie(self,t):return 't2beta='+t+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+str(604800 if t else 0)+('; Secure' if self.server.secure else '')
     def output(self,status,data,ctype='application/json; charset=utf-8',cookie=None):
+        self.server.record(status)
         raw=json.dumps(data,ensure_ascii=False).encode() if ctype.startswith('application/json') else data
         self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(raw)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         if cookie is not None:self.send_header('Set-Cookie',self.cookie(cookie))
@@ -53,7 +69,7 @@ class Handler(BaseHTTPRequestHandler):
         db=self.server.platform
         if provider not in ('kick','discord','twitch') or not isinstance(state,str) or not isinstance(code,str):raise Problem(400,'Invalid authorization response')
         member=state.startswith('m_') and isinstance(db,ActivityPlatform)
-        tab='activity' if member else 'connections'
+        tab='personal' if member and isinstance(db,BetaPlatform) else 'activity' if member else 'connections'
         try:
             if cancelled:raise Problem(400,'Authorization cancelled')
             finish=db.member_oauth_finish if member else db.oauth_finish
@@ -126,7 +142,12 @@ class Handler(BaseHTTPRequestHandler):
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.11.0-beta' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/ready':
+                try:
+                    with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
+                except Exception:return self.output(503,{'ok':False})
+                return self.output(200,{'ok':True})
             if isinstance(db,GrowthCompletionPlatform) and not post and path.startswith('/api/public-competition/'):
                 self.server.rate(('public-competition',self.client_address[0]),60);return self.output(200,db.public_contest_link(path.split('/')[-1]))
             if isinstance(db,CorePlatform):
@@ -263,7 +284,9 @@ def main():
         mountinfo=Path('/proc/self/mountinfo')
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
-    db=GrowthCompletionPlatform(root/'talk2me-beta.sqlite3');db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.10.0 listening on port {port}',flush=True)
-    App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
+    path=root/'talk2me-beta.sqlite3';snapshot=pre_upgrade_backup(path)
+    if snapshot:print('Pre-upgrade database snapshot saved',flush=True)
+    db=BetaPlatform(path);db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
+    print(f'TALK2ME 2.11.0 listening on port {port}',flush=True)
+    app=App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local);app.start_monitor();app.serve_forever()
 if __name__=='__main__':main()

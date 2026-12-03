@@ -1,0 +1,12 @@
+V2.11.0 Workspace & Private Beta hardening — local tests
+67 previous service tests: PASS (29 + 38, explicit module list in installation guide)
+6 new beta service tests: PASS
+- migration including old participant/history data, retired overlays, idempotency
+- single permanent token across all three animations and restart
+- 8 simultaneous start requests: exactly 1 accepted, 7 conflicts
+- snapshot / restore, widget settings do not re-enable disabled widgets
+- authenticated HTTP owner/member/other-tenant access and origin checks
+- simulated Kick chat entry, duplicate handling, claim, pre-upgrade snapshot
+Browser API bridge: PASS, no page errors; desktop/mobile navigation, widget configuration, dedicated raffle URL/page and animation changes.
+Local load smoke: 240/240 HTTP 200; 12 concurrent clients; 4 communities; 1.03 seconds total; p95 74 ms (local disposable SQLite database, not production capacity).
+Not tested: Railway deployment, actual browser popup policy, real OBS render/audio, provider network calls, SMTP delivery, physical mobile devices, full external beta acceptance, older optional browser scripts.
