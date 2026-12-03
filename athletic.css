@@ -167,3 +167,64 @@ body,body *,body *::before,body *::after{ text-shadow:none!important;-webkit-tex
 body button,body .button,body button:hover,body .button:hover{filter:none;}
 body .channel-meter-label,body .channel-meter-label b,body .channel-meter-label strong,body .member-progress-label,body .member-progress-label b,body .member-progress-label strong{filter:none;text-rendering:auto;}
 body .channel-meter-label b,body .channel-meter-label strong,body .member-progress-label b,body .member-progress-label strong{font-weight:700;letter-spacing:normal;}
+
+/* V2.13.6 — athletic typography and seamless public masthead. The pinned
+   display font is installed at build time and served from this origin. */
+@font-face{font-family:"T2 Athletic Display";src:url('/russo-one-cyrillic-400-normal.woff2') format('woff2');font-style:normal;font-weight:400 900;font-display:swap;unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:"T2 Athletic Display";src:url('/russo-one-latin-ext-400-normal.woff2') format('woff2');font-style:normal;font-weight:400 900;font-display:swap;unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"T2 Athletic Display";src:url('/russo-one-latin-400-normal.woff2') format('woff2');font-style:normal;font-weight:400 900;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{--t2-display:"T2 Athletic Display","Arial Black","Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif}
+/* Use the font's native weight. Do not artificially stroke or blur text. */
+body h1,body h2,body h3,body h4,
+body.workspace-mode .sectionhead h2,body.workspace-mode [data-page]>.sectionhead h2,
+body.workspace-mode .panel h3,body.workspace-mode #owner [data-page] .panel h3,
+body.member-mode .member-heading h2,body.member-mode .member-card h3,body .hub-section-head h3,
+body.member-mode .dashboard-main .community-info h1,body .heading h1,
+body .hero h1,body .v25-features h3,body .widget-tile strong,
+body.workspace-mode #metrics .pro-kpi>b,body .trend-value strong,
+body.member-mode .dashboard-main .member-stat strong,body.admin-athletic .metric strong,
+body.member-mode .dashboard-lower .goal-ring span,body .goal-ring span,
+body.member-mode .podium-base,body.member-mode .dashboard-rail .podium-base,
+body .preview-phone .preview-tile strong{
+ font-family:var(--t2-display);font-weight:800;letter-spacing:-.018em;line-height:1.16;
+ font-synthesis:style;text-shadow:none!important;-webkit-text-stroke-width:0!important;
+}
+body.workspace-mode .sectionhead h2,body.workspace-mode [data-page]>.sectionhead h2,
+body.member-mode .member-heading h2,body .heading h1{letter-spacing:.005em;overflow-wrap:anywhere;}
+body .hero h1{font-size:clamp(35px,4.35vw,62px);letter-spacing:-.025em;line-height:1.11;text-wrap:balance;}
+body.workspace-mode #metrics .pro-kpi>b,body .trend-value strong,body.member-mode .dashboard-main .member-stat strong,body.admin-athletic .metric strong{letter-spacing:-.025em;font-variant-numeric:tabular-nums;}
+/* Landing page only: one continuous canvas through header and hero. */
+body:not(.workspace-mode):not(.admin-athletic):has(#public-nav:not([hidden]))>header{background:transparent!important;box-shadow:none!important;border:0!important;}
+/* Member brand colors identify communities, not app surfaces. No large green
+   (or other saturated custom-color) wash over Home/Discover. */
+body.member-mode .dashboard-main .community-hero:not(:has(#banner:not([hidden]))){
+ background:linear-gradient(125deg,#20364e,#192b40 53%,#122235)!important;
+ min-height:140px!important;border:1px solid #ffffff0b!important;border-left:3px solid color-mix(in srgb,var(--community-accent,#018dff) 55%,#2c4258)!important;
+}
+body.member-mode .dashboard-main .community-hero:not(:has(#banner:not([hidden])))::before{background:linear-gradient(135deg,transparent 58%,#83c5ff08 58%,#83c5ff08 73%,transparent 73%);}
+body.member-mode .dashboard-main .community-hero:has(#banner:not([hidden])){background:#172538!important;}
+body.member-mode .dashboard-main .community-hero:has(#banner:not([hidden]))>img#banner{opacity:.83;}
+body.member-mode .dashboard-main .community-hero:has(#banner:not([hidden]))::before{background:linear-gradient(90deg,#0c1728df 0%,#101b28a8 42%,#101b2833 100%);}
+body.member-mode .dashboard-main .community-info h1{color:var(--t2-text)!important;font-size:clamp(26px,3vw,38px);overflow-wrap:anywhere;}
+body.member-mode .dashboard-main .community-info #logo-fallback{background:linear-gradient(145deg,#294664,#182b40)!important;border-color:color-mix(in srgb,var(--community-accent,#018dff) 45%,#344b61);color:#f6f7fa;}
+body.workspace-mode[data-account-kind=member] .hub-card,body.workspace-mode[data-account-kind=member] .hub-event-card{background:var(--t2-material)!important;}
+body.workspace-mode[data-account-kind=member] .hub-card .hub-logo:not(img){background:linear-gradient(145deg,#294664,#182b40);border-color:color-mix(in srgb,var(--card-accent,#018dff) 45%,#344b61);}
+body.workspace-mode[data-account-kind=member] .picker-avatar:not(:has(img)){background:linear-gradient(145deg,#294664,#182b40);border:1px solid color-mix(in srgb,var(--picker-accent,#018dff) 38%,#344b61);}
+/* Compact application rhythm, while retaining the existing card layout, podium,
+   real platform colors and embossed icons. */
+body.member-mode .dashboard-main #home-brand-slot #description{margin:9px 5px 0;color:#bdc9d6;}
+body.member-mode .dashboard-main .member-stat-xp{background:linear-gradient(145deg,#254669,#1b304a 52%,#17283d)!important;}
+body.member-mode .dashboard-main .member-stat-grid{grid-template-columns:minmax(0,1.35fr) repeat(2,minmax(0,1fr));}
+body.member-mode .dashboard-main .member-stat{min-width:0;}
+body.member-mode .dashboard-main .member-stat strong{overflow-wrap:anywhere;}
+@media(max-width:760px){
+ body .hero h1{font-size:clamp(31px,8.6vw,46px);line-height:1.12;}
+ body.member-mode .dashboard-main .community-hero:not(:has(#banner:not([hidden]))){min-height:110px!important;border-radius:20px;}
+ body.member-mode .dashboard-main .community-info{padding:16px;gap:12px;}
+ body.member-mode .dashboard-main .community-info h1{font-size:clamp(23px,6.6vw,31px);}
+ body.member-mode .dashboard-main .member-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+ body.member-mode .dashboard-main .member-stat-xp{grid-column:1/-1;}
+ body.member-mode .dashboard-main .member-stat-xp>strong{font-size:38px;}
+ body.member-mode .member-heading{gap:8px;flex-wrap:wrap;}
+ body.member-mode .member-heading h2{font-size:clamp(20px,5.5vw,26px);}
+}

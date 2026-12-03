@@ -150,10 +150,14 @@ class Handler(BaseHTTPRequestHandler):
                 name='super-admin.html' if path in ('/super-admin','/super-admin/') else path[1:]
                 ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
+            if not post and path in ('/russo-one-latin-400-normal.woff2','/russo-one-latin-ext-400-normal.woff2','/russo-one-cyrillic-400-normal.woff2','/russo-one-LICENSE.txt'):
+                asset=HERE/path[1:]
+                if not asset.is_file():raise Problem(404,'Font asset not installed')
+                return self.output(200,asset.read_bytes(),'font/woff2' if path.endswith('.woff2') else 'text/plain; charset=utf-8')
             if not post and path in ('/','/ui.js','/style.css','/athletic.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css','/athletic.css':'athletic.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css','/athletic.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.13.5-midnight-ui' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.13.6-athletic-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
@@ -310,6 +314,6 @@ def main():
     path=root/'talk2me-beta.sqlite3';snapshot=pre_upgrade_backup(path)
     if snapshot:print('Pre-upgrade database snapshot saved',flush=True)
     db=BillingPlatform(path);db.start_billing_worker();db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.13.5 listening on port {port}',flush=True)
+    print(f'TALK2ME 2.13.6 listening on port {port}',flush=True)
     app=App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local);app.start_monitor();app.serve_forever()
 if __name__=='__main__':main()
