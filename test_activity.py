@@ -51,7 +51,7 @@ class ActivityTests(unittest.TestCase):
  def oauth(self,p,token):
   status,v,_=self.call(self.p('identity/oauth/'+p),{},token);self.assertEqual(status,200);q=parse_qs(urlsplit(v['url']).query);return '/oauth/'+p+'/callback?'+urlencode({'state':q['state'][0],'code':'fake-code'})
  def test_01_migration_isolation(self):
-  self.assertEqual(self.call('/health')[1]['build'],'2.2.1-oauth');self.assertEqual(self.call(self.p('live'),token=self.at)[1]['token'],self.obs);self.assertEqual(self.call(self.p('rewards')+'?month='+self.month,token=self.mt)[1][0]['reward'],'Badge');self.assertEqual(self.call(self.p('xp/rules'),token=self.mt)[1][0]['cap'],100);self.assertEqual(self.call(self.p('xp/sources'),token=self.mt)[0],403);self.assertEqual(self.call(self.p('xp/analytics')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/leaderboard')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/award'),{'points':99999},self.mt)[0],404)
+  self.assertEqual(self.call('/health')[1]['build'],'2.2.5-discord');self.assertEqual(self.call(self.p('live'),token=self.at)[1]['token'],self.obs);self.assertEqual(self.call(self.p('rewards')+'?month='+self.month,token=self.mt)[1][0]['reward'],'Badge');self.assertEqual(self.call(self.p('xp/rules'),token=self.mt)[1][0]['cap'],100);self.assertEqual(self.call(self.p('xp/sources'),token=self.mt)[0],403);self.assertEqual(self.call(self.p('xp/analytics')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/leaderboard')+'?month='+self.month,token=self.bt)[0],404);self.assertEqual(self.call(self.p('xp/award'),{'points':99999},self.mt)[0],404)
  def test_01b_discord_installation_status(self):
   def status(token=None):
    code,v,_=self.call(self.p('connections'),token=token or self.at);self.assertEqual(code,200)
@@ -80,6 +80,19 @@ class ActivityTests(unittest.TestCase):
    self.db.discord_state='Gateway disconnected';code,v,_=self.call(self.p('connections'),token=self.at);bot=next(x for x in v['providers'] if x['provider']=='discord')['bot'];self.assertIsNone(bot['identity']);self.assertIsNone(bot['guild'])
   finally:
    self.db.discord_identity,self.db.discord_details,self.db.discord_guild_ids=old;self.db.discord_state='Gateway connected'
+ def test_01d_discord_rest_verification(self):
+  old=self.db.discord_rest_get
+  try:
+   answers={'users/@me':(200,{'id':'123','username':'New bot','bot':True}),'oauth2/applications/@me':(200,{'id':'did'}),'guilds/202/members/123':(200,{'user':{'id':'123'},'nick':'New bot nickname'})}
+   self.db.discord_rest_get=lambda path:answers[path]
+   self.assertEqual(self.call(self.p('discord/verify'),{},self.mt)[0],403)
+   self.assertEqual(self.call(self.p('discord/verify'),{},self.bt)[0],404)
+   code,v,_=self.call(self.p('discord/verify'),{},self.at);self.assertEqual(code,200);self.assertIs(v['installed'],True);self.assertEqual(v['identity']['nickname'],'New bot nickname')
+   answers['guilds/202/members/123']=(404,{'code':10007});v=self.call(self.p('discord/verify'),{},self.at)[1];self.assertIs(v['installed'],False)
+   data=self.call(self.p('connections'),token=self.at)[1];self.assertIs(next(p for p in data['providers'] if p['provider']=='discord')['bot']['installed'],False)
+   answers['oauth2/applications/@me']=(200,{'id':'wrong'});self.assertIn('mismatch',self.call(self.p('discord/verify'),{},self.at)[1]['status'])
+  finally:
+   self.db.discord_rest_get=old;self.db.discord_checks.clear()
  def test_02_member_oauth(self):
   for p in ('kick','discord','twitch'):
    cb=self.oauth(p,self.mt);self.assertIn('session+mismatch',self.call(cb,token=self.ct)[2]);self.assertIn('Authorization+received',self.call(cb,token=self.mt)[2]);self.assertIn('expired',self.call(cb,token=self.mt)[2]);self.assertIn('already+linked',self.call(self.oauth(p,self.ct),token=self.ct)[2])

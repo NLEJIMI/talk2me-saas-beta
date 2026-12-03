@@ -100,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.2.1-oauth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.2.5-discord'})
             if post and path in ('/api/register','/api/login'):
                 self.server.rate(('auth',self.client_address[0]),30)
                 if path.endswith('register'):
@@ -122,6 +122,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts)>=4 and parts[:2]==['api','communities'] and isinstance(db,StudioPlatform):
                 tid=parts[2];action='/'.join(parts[3:]);query=parse_qs(urlsplit(self.path).query)
                 if isinstance(db,ActivityPlatform):
+                    if post and action=='discord/verify':
+                        self.server.rate(('discord-verify',aid),10);return self.output(200,db.discord_verify(aid,tid))
                     if not post and action=='identities':return self.output(200,db.identities(aid,tid))
                     if post and action.startswith('identity/oauth/'):return self.output(200,db.member_oauth_start(aid,tid,self.token(),action.split('/')[-1],self.server.origin))
                     if post and action=='identity/telegram':return self.output(200,db.telegram_code(aid,tid))
@@ -168,6 +170,6 @@ def main():
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
     db=ActivityPlatform(root/'talk2me-beta.sqlite3');db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.2.1 listening on port {port}',flush=True)
+    print(f'TALK2ME 2.2.5 listening on port {port}',flush=True)
     App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
 if __name__=='__main__':main()

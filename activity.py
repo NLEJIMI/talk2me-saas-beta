@@ -4,6 +4,7 @@ import base64, hashlib, hmac, json, os, re, secrets, sqlite3, threading, time
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
+from urllib.error import HTTPError
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from studio import StudioPlatform, PROVIDERS, NoRedirect, month_value
@@ -54,9 +55,52 @@ def external_id(v):
 
 class ActivityPlatform(StudioPlatform):
     def __init__(self,path,config=None,request=None,json_api=None):
-        super().__init__(path,config,request);self.json_api=json_api or json_request;self.key_lock=threading.Lock();self.kick_key=None;self.kick_key_time=0;self.last_prune=now();self.discord_state='Not configured';self.discord_guild_ids=set();self.discord_identity=None;self.discord_details={};self.source_lock=threading.RLock()
+        super().__init__(path,config,request);self.json_api=json_api or json_request;self.key_lock=threading.Lock();self.kick_key=None;self.kick_key_time=0;self.last_prune=now();self.discord_state='Not configured';self.discord_guild_ids=set();self.discord_identity=None;self.discord_details={};self.discord_checks={};self.discord_check_lock=threading.Lock();self.source_lock=threading.RLock()
         with self.db() as c:
             c.executescript(SCHEMA);c.execute('INSERT OR IGNORE INTO xp_identity_reservation SELECT provider,external_id,account_id FROM xp_identity');c.execute('DELETE FROM xp_oauth WHERE expires<=?',(now(),));c.execute('DELETE FROM xp_tg_codes WHERE expires<=?',(now(),));c.execute('DELETE FROM xp_events WHERE created<?',(now()-86400*2,))
+    def discord_rest_get(self,path):
+        # Only fixed Discord API paths constructed from validated IDs are used.
+        token=self.config.get('DISCORD_BOT_TOKEN','')
+        if not token:return 0,{}
+        try:
+            request=Request('https://discord.com/api/v10/'+path,headers={'Authorization':'Bot '+token,'Accept':'application/json','User-Agent':'TALK2ME (https://talk2me-saas-beta-production.up.railway.app, 2.2.5)'})
+            with build_opener(NoRedirect()).open(request,timeout=5) as response:
+                data=json.loads(response.read(1048576));return response.status,data if isinstance(data,dict) else {}
+        except HTTPError as exc:
+            try:data=json.loads(exc.read(65536))
+            except Exception:data={}
+            return exc.code,data if isinstance(data,dict) else {}
+        except Exception:return 0,{}
+    def discord_verify(self,aid,tid):
+        with self.db() as c:
+            self.require(c,aid,tid,True)
+            row=c.execute("SELECT external_id FROM studio_connections WHERE community_id=? AND provider='discord'",(tid,)).fetchone()
+        if not row:raise Problem(409,'Link a Discord server first')
+        guild=external_id(row['external_id']); expected=str(self.config.get('DISCORD_CLIENT_ID',''))
+        result={'checked_at':now(),'guild_id':guild,'status':'unavailable','installed':None,'identity':None}
+        def finish(status,installed=None):
+            result.update(status=status,installed=installed,checked_at=now())
+            with self.discord_check_lock:
+                self.discord_checks={k:v for k,v in self.discord_checks.items() if now()-v['checked_at']<=300}
+                self.discord_checks[(tid,guild)]=dict(result)
+            return result
+        if not self.config.get('DISCORD_BOT_TOKEN'):return finish('Bot token missing')
+        code,user=self.discord_rest_get('users/@me')
+        if code!=200:return finish('Bot token rejected' if code==401 else 'Discord identity check unavailable (HTTP '+str(code)+')')
+        try:bot_id=external_id(user.get('id'))
+        except Problem:return finish('Discord returned an invalid bot identity')
+        result['identity']={'id':bot_id,'name':str(user.get('username',''))[:100]}
+        code,app=self.discord_rest_get('oauth2/applications/@me')
+        if code!=200:return finish('Discord application check unavailable (HTTP '+str(code)+')')
+        result['identity']['application_id']=str(app.get('id',''))
+        if not expected or str(app.get('id',''))!=expected or user.get('bot') is not True:return finish('Bot token / Client ID mismatch',False)
+        code,member=self.discord_rest_get('guilds/'+guild+'/members/'+bot_id)
+        if code==200 and str((member.get('user') or {}).get('id'))==bot_id:
+            result['identity']['nickname']=str(member.get('nick') or '')[:100]
+            return finish('Bot membership verified by Discord REST',True)
+        if code==404 and member.get('code') in (10004,10007):return finish('Discord reports bot or server not found',False)
+        if code==403:return finish('Discord denied access to the selected server; membership not verified')
+        return finish('Discord membership check unavailable (HTTP '+str(code)+')')
     def connections(self,aid,tid,session=''):
         result=super().connections(aid,tid,session)
         discord=next(p for p in result['providers'] if p['provider']=='discord')
@@ -67,10 +111,15 @@ class ActivityPlatform(StudioPlatform):
             state=self.discord_state
             ready=state=='Gateway connected'
             installed=(discord['external_id'] in self.discord_guild_ids) if ready else None
-            discord['bot']={'gateway':state,'installed':installed,'tracking':bool(r and r['enabled'] and r['external_id']==discord['external_id']),'last_event':r['last_event'] if r and r['external_id']==discord['external_id'] else 0, 'identity':self.discord_identity if ready else None, 'guild':self.discord_details.get(discord['external_id']) if installed else None}
+            with self.discord_check_lock:direct=self.discord_checks.get((tid,discord['external_id']))
+            if direct and now()-direct['checked_at']>300:direct=None
+            if direct and direct['installed'] is False:installed=False
+            discord['bot']={'gateway':state,'installed':installed,'tracking':bool(r and r['enabled'] and r['external_id']==discord['external_id']),'last_event':r['last_event'] if r and r['external_id']==discord['external_id'] else 0, 'identity':self.discord_identity if ready else None, 'guild':self.discord_details.get(discord['external_id']) if installed else None,'direct':direct}
         return result
     def save_connection(self,c,aid,tid,provider,ext,label,secret):
         super().save_connection(c,aid,tid,provider,ext,label,secret)
+        if provider=='discord':
+            with self.discord_check_lock:self.discord_checks={k:v for k,v in self.discord_checks.items() if k[0]!=tid}
         if provider=='telegram':
             c.execute('DELETE FROM xp_tg_codes WHERE community_id=?',(tid,))
             # Reconnecting a bot invalidates previous webhook secrets, even if the group ID stays the same.
@@ -79,6 +128,8 @@ class ActivityPlatform(StudioPlatform):
     def disconnect(self,aid,tid,provider):
         # Missing connection is also checked in the ingest transaction.
         result=super().disconnect(aid,tid,provider)
+        if provider=='discord':
+            with self.discord_check_lock:self.discord_checks={k:v for k,v in self.discord_checks.items() if k[0]!=tid}
         with self.db() as c:
             c.execute("UPDATE xp_sources SET enabled=0,status='Disconnected' WHERE community_id=? AND provider=?",(tid,provider))
             if provider=='telegram':c.execute('DELETE FROM xp_tg_codes WHERE community_id=?',(tid,))
