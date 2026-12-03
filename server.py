@@ -9,6 +9,7 @@ from studio import StudioPlatform
 from activity import ActivityPlatform
 from missions import MissionsPlatform
 from growth import GrowthPlatform
+from commercial import CommercialPlatform
 
 HERE=Path(__file__).parent
 CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/"><img src="/brand-talk2me.png" alt="TALK2ME" width="172" height="58"></a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
@@ -108,7 +109,7 @@ class Handler(BaseHTTPRequestHandler):
             if not post and path in ('/','/ui.js','/style.css'):
                 name={'/':'index.html','/ui.js':'ui.js','/style.css':'style.css'}[path];ct={'/':'text/html','/ui.js':'text/javascript','/style.css':'text/css'}[path]
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.5.0-workspace'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.6.0-commercial'})
             if post and path in ('/api/register','/api/login'):
                 self.server.rate(('auth',self.client_address[0]),30)
                 if path.endswith('register'):
@@ -123,6 +124,9 @@ class Handler(BaseHTTPRequestHandler):
             if post and path=='/api/oauth/complete':
                 self.server.rate(('provider',aid),20)
                 return self.output(200,{'location':self.complete_oauth(aid,data.get('provider'),data.get('state'),data.get('code'),data.get('cancelled') is True)})
+            if isinstance(db,CommercialPlatform):
+                if not post and path=='/api/commercial/access':return self.output(200,db.commercial_access(aid))
+                if path=='/api/commercial/admin':return self.output(200,db.commercial_admin(aid,data if post else None))
             if not post and path=='/api/me':return self.output(200,a)
             if post and path=='/api/profile':return self.output(200,db.update_profile(aid,data.get('name')))
             if post and path=='/api/password':
@@ -139,6 +143,7 @@ class Handler(BaseHTTPRequestHandler):
             parts=path.strip('/').split('/')
             if len(parts)>=4 and parts[:2]==['api','communities'] and isinstance(db,StudioPlatform):
                 tid=parts[2];action='/'.join(parts[3:]);query=parse_qs(urlsplit(self.path).query)
+                if isinstance(db,CommercialPlatform) and action=='sponsors':return self.output(200,db.sponsors(aid,tid,data if post else None))
                 if isinstance(db,GrowthPlatform):
                     if not post and action=='xp/all-time':return self.output(200,db.all_time(aid,tid))
                     if action=='growth':return self.output(200,db.growth_settings(aid,tid,data if post else None))
@@ -210,7 +215,7 @@ def main():
         mountinfo=Path('/proc/self/mountinfo')
         mounted=os.path.ismount(root) or (mountinfo.is_file() and any(len(line.split())>4 and line.split()[4]==str(root) for line in mountinfo.read_text().splitlines()))
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
-    db=GrowthPlatform(root/'talk2me-beta.sqlite3');db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.5.0 listening on port {port}',flush=True)
+    db=CommercialPlatform(root/'talk2me-beta.sqlite3');db.start_discord();port=int(os.getenv('PORT','8000'))
+    print(f'TALK2ME 2.6.0 listening on port {port}',flush=True)
     App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local).serve_forever()
 if __name__=='__main__':main()
