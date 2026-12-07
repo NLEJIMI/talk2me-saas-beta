@@ -603,3 +603,24 @@ body.workspace-mode #hub-view .hub-section,body.workspace-mode #discover-view>se
  body.workspace-mode .hub-card.community-tile{min-height:152px!important;padding:12px!important;}
  body.workspace-mode .community-tile>button.community-tile-cta{min-height:40px!important;padding:8px 11px!important;}
 }
+
+/* V2.14.15 — compact Creator Overview. Keep both analytics cards in one
+   row on wide screens without leaving unused space below the XP chart. */
+body.workspace-mode #owner [data-page="overview"] .creator-insights{align-items:stretch;gap:18px;margin:17px 0;}
+body.workspace-mode #owner [data-page="overview"] .creator-insights>.panel{padding:18px 20px;min-height:0;}
+body.workspace-mode #owner [data-page="overview"] .insight-heading h3{margin:4px 0 10px;}
+body.workspace-mode #owner [data-page="overview"] .trend-panel{display:flex;flex-direction:column;}
+body.workspace-mode #owner [data-page="overview"] #overview-trend{display:flex;flex-direction:column;flex:1;min-width:0;}
+body.workspace-mode #owner [data-page="overview"] .trend-chart{flex:1 0 155px;height:auto;min-height:155px;margin:12px 0 6px;}
+body.workspace-mode #owner [data-page="overview"] .trend-labels{line-height:1.3;}
+body.workspace-mode #owner [data-page="overview"] .channel-meter{padding:4px 0;gap:4px;}
+body.workspace-mode #owner [data-page="overview"] .channel-meter-label{line-height:1.2;min-height:19px;}
+body.workspace-mode #owner [data-page="overview"] .channel-meter-label .brand-logo{height:20px;}
+body.workspace-mode #owner [data-page="overview"] .channel-meter progress{height:11px;}
+body.workspace-mode #owner [data-page="overview"] .channel-cap-note{margin-top:0;line-height:1.25;}
+body.workspace-mode #owner [data-page="overview"] .channel-missions{padding-top:6px;padding-bottom:0;}
+@media(max-width:760px){
+ body.workspace-mode #owner [data-page="overview"] .creator-insights{gap:12px;}
+ body.workspace-mode #owner [data-page="overview"] .creator-insights>.panel{padding:15px;}
+ body.workspace-mode #owner [data-page="overview"] .trend-chart{flex:0 0 120px;min-height:120px;}
+}
