@@ -423,3 +423,65 @@ body.workspace-mode .mission-week-poll{padding:12px 14px;gap:12px;margin-top:12p
 body.workspace-mode .mission-week-poll .mission-slot{min-height:44px!important;padding:7px 10px!important;gap:3px!important;border-radius:9px!important;box-shadow:none!important}
 @media(max-width:1450px){body.workspace-mode .mission-day{padding:9px;gap:8px}}
 @media(max-width:700px){body.workspace-mode .mission-day-head{min-height:66px!important}body.workspace-mode .mission-day-grid .mission-slot{min-height:54px!important}body.workspace-mode .mission-day-grid .mission-slot.is-missing{min-height:44px!important}}
+
+/* V2.14.11: compact, game-like Member missions. */
+body #member-missions,body #member-poll-history{align-items:start}
+body .interactive-mission.member-card{display:flex;flex-direction:column;gap:12px;padding:17px 19px;min-height:0;align-self:start}
+body .interactive-mission-head,body .interactive-mission-title{display:flex;align-items:center;gap:10px;min-width:0}
+body .interactive-mission-head{justify-content:space-between;gap:8px}
+body .interactive-mission-title h3{margin:0;font-size:17px;line-height:1.25;overflow-wrap:anywhere}
+body .interactive-mission .mission-card-icon{width:26px!important;height:26px!important;flex:0 0 26px}
+body .interactive-mission-badge{flex:none;font-size:11px;white-space:nowrap;max-width:none;padding:5px 9px}
+body .interactive-mission-badge.is-done{color:#8fdbb0;background:#1a3b34;border:1px solid #34725b}
+body .interactive-mission-badge.is-wrong{color:#f3a5a9;background:#3b2932;border:1px solid #70434c}
+body .mission-question{margin:0;font-size:15px;line-height:1.4;font-weight:700;color:#eaf1f8;white-space:pre-wrap;overflow-wrap:anywhere}
+body .mission-custom-title,body .mission-selected-answer{margin:0;font-size:12px;color:#a6b8ca;overflow-wrap:anywhere}
+body .mission-choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border:0;padding:0;margin:0;min-width:0}
+body .mission-sr-only,body .mission-choice input[type=radio]{position:absolute;width:1px!important;height:1px!important;min-height:0!important;opacity:0;margin:0;overflow:hidden;clip-path:inset(50%)}
+body .interactive-mission .mission-choice{position:relative;display:flex;flex-direction:row;align-items:center;gap:9px;min-height:46px;min-width:0;padding:8px 10px;margin:0;border:1px solid #354b61;border-radius:12px;background:linear-gradient(145deg,#20364a,#142333);box-shadow:inset 0 1px 0 #ffffff0b,0 2px 4px #07111b55;color:#e6f0fa;cursor:pointer;line-height:1.35}
+body .mission-choice-letter{display:grid;place-items:center;flex:0 0 23px;height:23px;border-radius:7px;background:#0d1926;color:#9eb8d0;font-weight:900;font-size:12px}
+body .mission-choice-text{font-size:13px;font-weight:700;min-width:0;overflow-wrap:anywhere}
+body .interactive-mission .mission-choice:hover{border-color:#69b9f5}
+body .interactive-mission .mission-choice.is-selected{border-color:#259cff;background:linear-gradient(145deg,#235c88,#183d5b);box-shadow:0 0 0 1px #259cff}
+body .mission-choice.is-selected .mission-choice-letter{background:#087bd5;color:white}
+body .mission-choice:focus-within{outline:2px solid #88cfff;outline-offset:2px}
+body .mission-choice-grid:disabled{opacity:.7;pointer-events:none}
+body .interactive-mission .mission-submit{width:100%;margin:0;min-height:40px}
+body .interactive-mission .mission-submit:disabled{opacity:.55;cursor:not-allowed}
+body .mission-result-line{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;border-radius:10px;padding:9px 11px;font-size:12px;background:#102e2d;color:#a0e3c1}
+body .mission-result-line.is-wrong{background:#362832;color:#f2afb1}
+body .poll-history-section{margin-top:24px}
+body .poll-history-section .member-heading{margin-bottom:10px}
+body .poll-history-card{gap:9px;padding:17px 19px;min-height:0;align-self:start}
+body .mission-poll-results{display:grid;gap:8px;margin:0}
+body .mission-poll-results .poll-result-label{gap:8px;align-items:baseline;line-height:1.35}
+body .mission-poll-results .poll-result-label span{min-width:0;overflow-wrap:anywhere}
+body .mission-poll-results .poll-result-label>small{flex:none;white-space:nowrap;font-size:11px;color:#b9d1e6}
+body .mission-poll-results progress{width:100%;height:9px;accent-color:#018dff}
+body .poll-your-vote{color:#86caff;font-size:10px}
+body .poll-total{color:#a7bacd;font-size:11px}
+@media(max-width:480px){body .interactive-mission.member-card,body .poll-history-card{padding:14px;gap:10px}body .mission-choice-grid{grid-template-columns:minmax(0,1fr)}body .mission-choice-text{font-size:13px}body .mission-result-line{font-size:11px}}
+/* Completed missions: compact earned-XP receipt, not a disabled form. */
+body #member-missions .interactive-mission.member-card{gap:10px;padding:15px 17px;border-radius:20px}
+body #member-missions .interactive-mission.mission-completed{gap:8px;min-height:0;padding:13px 15px;border-color:#41635955;box-shadow:var(--t2-raised);background:var(--t2-material)}
+body #member-missions .mission-success .mission-card-icon{color:#65cc98!important;filter:drop-shadow(0 2px 2px #07191188)}
+body #member-missions .mission-incorrect .mission-card-icon{color:#e98a92!important}
+body #member-missions .mission-incorrect{border-color:#74465166}
+body #member-missions .mission-completed .interactive-mission-title h3{font-size:16px;line-height:1.2}
+body #member-missions .mission-completed .mission-question{font-size:13px;color:#cad9e8;margin:0;line-height:1.35}
+body #member-missions .mission-result-line{min-height:36px;padding:7px 10px;gap:6px;border:1px solid #37604c66;background:linear-gradient(145deg,#193c35,#142e2b);border-radius:11px}
+body #member-missions .mission-result-line.is-wrong{background:linear-gradient(145deg,#3b2933,#2e232d);border-color:#70434c66}
+body #member-missions .mission-result-summary{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;overflow-wrap:anywhere;line-height:1.2}
+body #member-missions .mission-result-summary small{color:#a7bac8;font-size:11px;line-height:1.3}
+body #member-missions .mission-earned{display:flex;align-items:center;gap:4px;white-space:nowrap;flex:none;font-family:var(--t2-display);font-size:15px;font-weight:900;color:#b1efcc}
+body #member-missions .is-wrong .mission-earned{color:#f3a5a9}
+body #member-missions .mission-earned-icon{width:15px;height:15px;color:#73d8a4}
+body #member-missions .mission-completed .mission-poll-results{padding-top:2px}
+body #member-missions .mission-poll-results progress,body #member-poll-history .mission-poll-results progress{appearance:none;border:0;border-radius:8px;overflow:hidden;background:#0a1420;box-shadow:inset 0 2px 4px #050b12}
+body .mission-poll-results progress::-webkit-progress-bar{background:#0a1420;border-radius:8px}
+body .mission-poll-results progress::-webkit-progress-value{background:linear-gradient(#72c5fa,#018dff 55%,#0861ad);border-radius:8px}
+body .mission-poll-results progress::-moz-progress-bar{background:linear-gradient(#72c5fa,#018dff 55%,#0861ad);border-radius:8px}
+@media(max-width:480px){body #member-missions .interactive-mission.member-card{padding:13px;gap:9px}body #member-missions .interactive-mission.mission-completed{padding:12px;gap:7px}}
+/* Keep short receipts together; three columns only when room permits. */
+body #member-missions{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;align-items:start}
+body #member-missions .mission-completed .interactive-mission-badge{padding:4px 8px}

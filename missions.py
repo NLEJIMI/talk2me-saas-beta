@@ -93,16 +93,36 @@ class MissionsPlatform(ActivityPlatform):
             out=[]
             for r in rows:
                 if not owner and not self.mission_widget_enabled(c,tid,r['kind']):continue
-                p=period(r,today);claim=c.execute('SELECT choice,xp FROM mission_claims WHERE mission_id=? AND account_id=? AND period=?',(r['id'],aid,p)).fetchone()
+                p=period(r,today);claim=c.execute('SELECT mission_id,choice,xp FROM mission_claims WHERE mission_id=? AND account_id=? AND period=?',(r['id'],aid,p)).fetchone()
                 if not claim and not owner and r['kind']!='custom':
-                    claim=c.execute('SELECT a.choice,a.xp FROM mission_claims a JOIN mission_defs m ON m.id=a.mission_id WHERE m.community_id=? AND m.kind=? AND a.account_id=? AND a.period=?',(tid,r['kind'],aid,p)).fetchone()
+                    claim=c.execute('SELECT a.mission_id,a.choice,a.xp FROM mission_claims a JOIN mission_defs m ON m.id=a.mission_id WHERE m.community_id=? AND m.kind=? AND a.account_id=? AND a.period=?',(tid,r['kind'],aid,p)).fetchone()
                 v={k:r[k] for k in ('id','kind','title','description','xp','start_day','end_day','archived')};v.update(options=json.loads(r['options']),active=active(r,today),completed=claim is not None,earned=claim['xp'] if claim else 0)
+                if claim and not owner and r['kind'] in ('quiz','poll'):
+                    same=claim['mission_id']==r['id']
+                    v['previous_version']=not same
+                    if same:
+                        v['selected_choice']=claim['choice']
+                        if r['kind']=='quiz':v['correct']=claim['choice']==r['answer']
                 if owner:
                     v['enabled']=self.mission_widget_enabled(c,tid,r['kind']);v['answer']=r['answer'];v['has_code']=bool(r['code_hash']);v['completions']=c.execute('SELECT count(*) FROM mission_claims WHERE mission_id=?',(r['id'],)).fetchone()[0]
-                if r['kind']=='poll' and (owner or claim):
+                if r['kind']=='poll' and (owner or (claim and claim['mission_id']==r['id'])):
                     counts={x['choice']:x['n'] for x in c.execute('SELECT choice,count(*) n FROM mission_claims WHERE mission_id=? GROUP BY choice',(r['id'],))};v['votes']=[counts.get(i,0) for i in range(len(v['options']))]
                 out.append(v)
             return out
+
+    def poll_history(self,aid,tid,offset=0):
+        today=utc_day(now())
+        try:offset=int(offset)
+        except (TypeError,ValueError):raise Problem(400,'Invalid history offset')
+        if not 0<=offset<=100000:raise Problem(400,'Invalid history offset')
+        with self.db() as c:
+            self.require(c,aid,tid)
+            rows=c.execute("SELECT id,title,description,start_day,end_day,options FROM mission_defs WHERE community_id=? AND kind='poll' AND start_day<=? AND (archived=1 OR end_day<?) ORDER BY end_day DESC,created DESC,id LIMIT 21 OFFSET ?",(tid,today,today,offset)).fetchall()
+            out=[]
+            for r in rows[:20]:
+                opts=json.loads(r['options']);counts={x['choice']:x['n'] for x in c.execute('SELECT choice,count(*) n FROM mission_claims WHERE mission_id=? GROUP BY choice',(r['id'],))}
+                v=dict(r);v['options']=opts;v['votes']=[counts.get(i,0) for i in range(len(opts))];out.append(v)
+            return {'items':out,'next_offset':offset+20 if len(rows)>20 else None}
 
     def mission_create(self,aid,tid,data):
         return self._mission_save(aid,tid,data)
@@ -193,7 +213,10 @@ class MissionsPlatform(ActivityPlatform):
             c.execute('INSERT INTO mission_claims VALUES(?,?,?,?,?,?)',(mid,aid,p,choice,xp,t))
             if xp:
                 c.execute('''INSERT INTO xp_daily VALUES(?,?,?,?,?,?,?) ON CONFLICT(community_id,account_id,provider,day) DO UPDATE SET xp=xp+excluded.xp,last_at=excluded.last_at''',(tid,aid,'missions',today,xp,0,t))
-        return {'earned':xp,'correct':correct}
+            result={'earned':xp,'correct':correct}
+            if kind=='poll':
+                counts={x['choice']:x['n'] for x in c.execute('SELECT choice,count(*) n FROM mission_claims WHERE mission_id=? GROUP BY choice',(mid,))};result['votes']=[counts.get(i,0) for i in range(len(opts))]
+        return result
 
     def contest_create(self,aid,tid,data):
         title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description'),1,1800,'rules');prize=clean(data.get('prize'),1,300,'prize');vis=data.get('visibility');start,end=dates(data)
