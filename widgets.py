@@ -6,6 +6,7 @@ import json, re, secrets, threading
 from platform_db import Problem, now
 from activity import utc_day, fresh
 from core import CorePlatform
+from missions import CHECKIN_DEFAULT_XP
 
 CATALOG={
  'checkin':('Daily Check-in','mission',True,0,0),
@@ -34,7 +35,7 @@ def hand(cards):
 def deck():
     d=[[r,s] for s in 'SHDC' for r in ('A','2','3','4','5','6','7','8','9','10','J','Q','K')];secrets.SystemRandom().shuffle(d);return d
 
-def defaults(k):return {'decision_seconds':30,'min_bet':10,'max_bet':100,'daily_limit':10} if k=='blackjack' else {'entry_seconds':30,'race_seconds':15,'min_bet':10,'max_bet':100,'daily_limit':10} if k=='horse' else {}
+def defaults(k):return {'reward':CHECKIN_DEFAULT_XP} if k=='checkin' else {'decision_seconds':30,'min_bet':10,'max_bet':100,'daily_limit':10} if k=='blackjack' else {'entry_seconds':30,'race_seconds':15,'min_bet':10,'max_bet':100,'daily_limit':10} if k=='horse' else {}
 
 class WidgetPlatform(CorePlatform):
     def __init__(self,*args,**kw):
@@ -43,9 +44,14 @@ class WidgetPlatform(CorePlatform):
     def mission_widget_enabled(self,c,tid,kind):
         r=c.execute('SELECT enabled FROM widget_registry WHERE community_id=? AND kind=?',(tid,kind)).fetchone()
         return not r or bool(r[0])
+    def checkin_reward(self,c,tid):
+        return json.loads(self._registry(c,tid,'checkin')['config'])['reward']
     def _registry(self,c,tid,k):
         r=c.execute('SELECT * FROM widget_registry WHERE community_id=? AND kind=?',(tid,k)).fetchone()
-        return dict(r) if r else dict(enabled=int(CATALOG[k][2]),config=json.dumps(defaults(k)),token=None)
+        if not r:return dict(enabled=int(CATALOG[k][2]),config=json.dumps(defaults(k)),token=None)
+        result=dict(r)
+        if k=='checkin':result['config']=json.dumps({**defaults(k),**json.loads(result['config'])})
+        return result
     def _ensure(self,c,tid,k):
         c.execute('INSERT OR IGNORE INTO widget_registry VALUES(?,?,?,?,?)',(tid,k,int(CATALOG[k][2]),json.dumps(defaults(k)),secrets.token_urlsafe(32) if CATALOG[k][1]=='game' else None))
         return self._registry(c,tid,k)
@@ -61,7 +67,7 @@ class WidgetPlatform(CorePlatform):
                 cfg=json.loads(old['config']);raw=data.get('config',cfg)
                 if not isinstance(raw,dict) or set(raw)!=set(cfg):raise Problem(400,'Invalid configuration')
                 for key,val in raw.items():
-                    lo,hi={'decision_seconds':(10,60),'entry_seconds':(10,120),'race_seconds':(5,30),'min_bet':(2,10000),'max_bet':(2,10000),'daily_limit':(1,50)}[key]
+                    lo,hi={'decision_seconds':(10,60),'entry_seconds':(10,120),'race_seconds':(5,30),'min_bet':(2,10000),'max_bet':(2,10000),'daily_limit':(1,50),'reward':(0,500)}[key]
                     if type(val) is not int or not lo<=val<=hi:raise Problem(400,'Invalid duration')
                 if k in ('blackjack','horse') and (raw['min_bet']>raw['max_bet'] or (k=='blackjack' and (raw['min_bet']%2 or raw['max_bet']%2))):raise Problem(400,'Invalid XP stake range; Blackjack uses even XP amounts')
                 active=c.execute('SELECT phase FROM widget_games WHERE community_id=? AND kind=?',(tid,k)).fetchone()

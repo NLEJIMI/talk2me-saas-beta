@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS contest_winners (
  PRIMARY KEY(contest_id,account_id), FOREIGN KEY(contest_id,account_id) REFERENCES contest_entries(contest_id,account_id) ON DELETE CASCADE);
 '''
 KINDS=('checkin','poll','quiz','hotkey','custom')
+CHECKIN_DEFAULT_XP=10
+
+def checkin_id(tid,today):
+    return hashlib.sha256(('automatic-checkin:'+tid+':'+today).encode()).hexdigest()[:32]
 
 def day(v):
     if not isinstance(v,str):raise Problem(400,'Use a UTC date (YYYY-MM-DD)')
@@ -71,11 +75,21 @@ class MissionsPlatform(ActivityPlatform):
 
     def mission_widget_enabled(self,c,tid,kind):return True
 
+    def checkin_reward(self,c,tid):
+        return CHECKIN_DEFAULT_XP
+
+    def _auto_checkin(self,c,tid,today):
+        return dict(id=checkin_id(tid,today),community_id=tid,kind='checkin',title='Daily Check-in',description='Check in once each UTC day to earn XP.',xp=self.checkin_reward(c,tid),start_day=today,end_day=today,options='[]',answer=None,code_hash='',archived=0)
+
     def mission_list(self,aid,tid,owner=False):
         today=utc_day(now())
         with self.db() as c:
             self.require(c,aid,tid,owner)
             rows=c.execute('SELECT * FROM mission_defs WHERE community_id=? '+('' if owner else 'AND archived=0 AND start_day<=? AND end_day>=?')+(' ORDER BY CASE WHEN archived=0 AND end_day>=? THEN 0 ELSE 1 END,start_day DESC,created DESC,id LIMIT 300' if owner else ' ORDER BY created DESC,id LIMIT 200'),(tid,today) if owner else (tid,today,today)).fetchall()
+            if not owner:
+                rows=[r for r in rows if r['kind']!='checkin']
+                if self.mission_widget_enabled(c,tid,'checkin'):
+                    rows.insert(0,self._auto_checkin(c,tid,today))
             out=[]
             for r in rows:
                 if not owner and not self.mission_widget_enabled(c,tid,r['kind']):continue
@@ -101,6 +115,7 @@ class MissionsPlatform(ActivityPlatform):
     def _mission_save(self,aid,tid,data,edit_id=None):
         kind=data.get('kind');xp=data.get('xp');mid=edit_id or uuid.uuid4().hex
         if kind not in KINDS or type(xp) is not int or not 0<=xp<=500:raise Problem(400,'Invalid mission type or XP (0–500)')
+        if kind=='checkin':raise Problem(400,'Daily Check-in is automatic; configure its reward in XP Widgets')
         title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description',''),0,1000,'description');start,end=dates(data,kind)
         options=[];answer=None;ch=''
         if kind in ('poll','quiz'):
@@ -121,7 +136,7 @@ class MissionsPlatform(ActivityPlatform):
                 if old['archived'] or old['start_day']<=today or start<=today or c.execute('SELECT 1 FROM mission_claims WHERE mission_id=?',(mid,)).fetchone():raise Problem(409,'Only future, unclaimed missions can be edited')
                 if old['kind']!=kind:raise Problem(400,'Mission type cannot be changed')
                 if kind=='hotkey' and not ch:ch=old['code_hash']
-            elif c.execute('SELECT count(*) FROM mission_defs WHERE community_id=? AND archived=0 AND end_day>=?',(tid,today)).fetchone()[0]>=100:raise Problem(409,'Maximum 100 current or scheduled missions; archive unused missions first')
+            elif c.execute('SELECT count(*) FROM mission_defs WHERE community_id=? AND archived=0 AND kind<>\'checkin\' AND end_day>=?',(tid,today)).fetchone()[0]>=100:raise Problem(409,'Maximum 100 current or scheduled missions; archive unused missions first')
             if kind!='custom' and c.execute('SELECT 1 FROM mission_defs WHERE community_id=? AND kind=? AND archived=0 AND start_day<=? AND end_day>=? AND id<>?',(tid,kind,end,start,mid)).fetchone():raise Problem(409,'This mission type already exists for the selected dates')
             if edit_id:
                 c.execute('UPDATE mission_defs SET title=?,description=?,xp=?,start_day=?,end_day=?,options=?,answer=?,code_hash=? WHERE id=? AND community_id=?',(title,desc,xp,start,end,json.dumps(options),answer,ch,mid,tid));self.audit(c,tid,aid,'mission.update')
@@ -140,8 +155,9 @@ class MissionsPlatform(ActivityPlatform):
         t=now();today=utc_day(t);mid=data.get('id');choice=None
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid)
-            r=c.execute('SELECT * FROM mission_defs WHERE id=? AND community_id=?',(mid,tid)).fetchone()
-            if not r or not active(r,today):raise Problem(404,'Mission not available')
+            automatic=mid==checkin_id(tid,today)
+            r=self._auto_checkin(c,tid,today) if automatic else c.execute('SELECT * FROM mission_defs WHERE id=? AND community_id=?',(mid,tid)).fetchone()
+            if not r or (r['kind']=='checkin' and not automatic) or not active(r,today):raise Problem(404,'Mission not available')
             p=period(r,today);kind=r['kind']
             if not self.mission_widget_enabled(c,tid,kind):raise Problem(409,'Mission widget disabled')
             if c.execute('SELECT 1 FROM mission_claims WHERE mission_id=? AND account_id=? AND period=?',(mid,aid,p)).fetchone():raise Problem(409,'Already completed')
@@ -155,6 +171,8 @@ class MissionsPlatform(ActivityPlatform):
             elif kind=='hotkey':
                 code=clean(data.get('code'),4,64,'hotkey').casefold()
                 if not hmac.compare_digest(code_digest(mid,code),r['code_hash']):raise Problem(400,'Incorrect stream code')
+            if automatic:
+                c.execute('INSERT OR IGNORE INTO mission_defs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(mid,tid,'checkin',r['title'],r['description'],xp,today,today,'[]',None,'',0,t))
             c.execute('INSERT INTO mission_claims VALUES(?,?,?,?,?,?)',(mid,aid,p,choice,xp,t))
             if xp:
                 c.execute('''INSERT INTO xp_daily VALUES(?,?,?,?,?,?,?) ON CONFLICT(community_id,account_id,provider,day) DO UPDATE SET xp=xp+excluded.xp,last_at=excluded.last_at''',(tid,aid,'missions',today,xp,0,t))
