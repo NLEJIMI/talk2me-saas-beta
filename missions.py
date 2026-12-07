@@ -120,7 +120,7 @@ class MissionsPlatform(ActivityPlatform):
         options=[];answer=None;ch=''
         if kind in ('poll','quiz'):
             raw=data.get('options')
-            if not isinstance(raw,list) or not 2<=len(raw)<=6:raise Problem(400,'Provide 2–6 choices')
+            if not isinstance(raw,list) or not 2<=len(raw)<=8:raise Problem(400,'Provide 2–8 choices')
             options=[clean(x,1,160,'choice') for x in raw]
             if len(set(x.casefold() for x in options))!=len(options):raise Problem(400,'Choices must be different')
             if kind=='quiz':
