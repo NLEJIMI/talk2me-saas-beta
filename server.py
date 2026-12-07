@@ -209,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
                 name='trust.html' if path=='/trust' else path[1:];ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
             if not post and path=='/api/trust/contact' and isinstance(db,TrustPlatform):return self.output(200,db.trust_contact)
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.14.6-auto-checkin' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.14.7-rewards-planner' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
@@ -356,6 +356,7 @@ class Handler(BaseHTTPRequestHandler):
                 if post and action=='brand' :return self.output(200,db.brand(aid,tid,data))
                 if action in ('image/logo','image/banner'):
                     v=db.image(aid,tid,action.split('/')[1],data if post else None);return self.output(200,v,'application/json; charset=utf-8' if post else ('image/png' if action.endswith('/logo') else 'image/jpeg'))
+                if not post and action=='reward-plans':return self.output(200,db.reward_plans(aid,tid))
                 if action=='rewards':return self.output(200,db.rewards(aid,tid,data.get('month') if post else query.get('month',[''])[0],data if post else None))
                 if not post and action=='overview':return self.output(200,db.overview(aid,tid))
                 if action=='live':return self.output(200,db.live(aid,tid,data if post else None))
@@ -393,6 +394,6 @@ def main():
     path=root/'talk2me-beta.sqlite3';snapshot=pre_upgrade_backup(path)
     if snapshot:print('Pre-upgrade database snapshot saved',flush=True)
     db=EngagementPlatform(path);db.start_engagement_worker();db.start_billing_worker();db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.14.6 listening on port {port}',flush=True)
+    print(f'TALK2ME 2.14.7 listening on port {port}',flush=True)
     app=App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local);app.start_monitor();app.serve_forever()
 if __name__=='__main__':main()

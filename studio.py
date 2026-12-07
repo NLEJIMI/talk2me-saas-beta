@@ -111,6 +111,16 @@ class StudioPlatform(Platform):
                 c.execute('DELETE FROM studio_rewards WHERE community_id=? AND month=?',(tid,month));c.executemany('INSERT INTO studio_rewards VALUES(?,?,?,?)',rows);self.audit(c,tid,aid,'rewards.update')
             else:self.require(c,aid,tid)
             return [dict(r) for r in c.execute('SELECT rank,reward FROM studio_rewards WHERE community_id=? AND month=? ORDER BY rank',(tid,month))]
+    def reward_plans(self,aid,tid):
+        """Owner-only index of configured current/future manual ranking prizes."""
+        from datetime import datetime, timezone
+        current=datetime.now(timezone.utc).strftime('%Y-%m')
+        with self.db() as c:
+            self.require(c,aid,tid,True)
+            rows=c.execute('SELECT month,rank,reward FROM studio_rewards WHERE community_id=? AND month>=? ORDER BY month,rank',(tid,current))
+            plans={}
+            for r in rows:plans.setdefault(r['month'],[]).append(dict(rank=r['rank'],reward=r['reward']))
+            return dict(month=current,plans=[dict(month=m,items=items) for m,items in plans.items()])
     def overview(self,aid,tid):
         with self.db() as c:
             self.require(c,aid,tid,True)
