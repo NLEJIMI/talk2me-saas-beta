@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS engagement_watch_daily(community_id TEXT REFERENCES c
 CREATE TABLE IF NOT EXISTS engagement_watch_cursor(community_id TEXT REFERENCES communities(id) ON DELETE CASCADE, account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE, last_end INTEGER NOT NULL, remainder INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(community_id,account_id));
 CREATE TABLE IF NOT EXISTS engagement_alertbox(community_id TEXT PRIMARY KEY REFERENCES communities(id) ON DELETE CASCADE, token TEXT UNIQUE NOT NULL, secret TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, types TEXT NOT NULL, duration INTEGER NOT NULL DEFAULT 5, sound INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS engagement_alert(id INTEGER PRIMARY KEY AUTOINCREMENT, community_id TEXT REFERENCES communities(id) ON DELETE CASCADE, event_key TEXT NOT NULL, kind TEXT NOT NULL, provider TEXT NOT NULL, name TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, plays INTEGER NOT NULL, duration INTEGER NOT NULL, UNIQUE(community_id,event_key));
+CREATE TABLE IF NOT EXISTS engagement_alert_media(community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, kind TEXT NOT NULL, slot TEXT NOT NULL, mime TEXT NOT NULL, revision TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(community_id,kind,slot));
 CREATE TABLE IF NOT EXISTS engagement_alert_sub(community_id TEXT REFERENCES communities(id) ON DELETE CASCADE, provider TEXT, event_type TEXT, external_id TEXT NOT NULL, connection_updated INTEGER NOT NULL, subscription TEXT NOT NULL, status TEXT NOT NULL, PRIMARY KEY(community_id,provider,event_type));
 CREATE TRIGGER IF NOT EXISTS engagement_member_alert AFTER INSERT ON memberships WHEN NEW.role='member' BEGIN
  INSERT OR IGNORE INTO engagement_alert(community_id,event_key,kind,provider,name,detail,created,plays,duration)
@@ -214,6 +215,50 @@ class EngagementPlatform(TrustPlatform):
         # Avoid hours of delayed alerts in a busy stream. History retains dropped entries.
         if plays>t+120:plays=0
         c.execute('INSERT INTO engagement_alert(community_id,event_key,kind,provider,name,detail,created,plays,duration) VALUES(?,?,?,?,?,?,?,?,?)',(tid,key,kind,provider,str(name)[:80],str(detail)[:120],t,plays,duration))
+    @staticmethod
+    def _media_slot(kind,slot):
+        if kind not in ALERT_TYPES or slot not in ('visual','audio'):raise Problem(400,'Unknown alert media slot')
+    @staticmethod
+    def _media_mime(slot,raw):
+        # Only inert, browser-supported media; never accept SVG, HTML or caller-provided MIME.
+        if slot=='visual':
+            if raw.startswith(b'\x89PNG\r\n\x1a\n'):return 'image/png'
+            if raw.startswith(b'\xff\xd8\xff'):return 'image/jpeg'
+            if raw.startswith((b'GIF87a',b'GIF89a')):return 'image/gif'
+            if raw[:4]==b'RIFF' and raw[8:12]==b'WEBP':return 'image/webp'
+            if raw[4:8]==b'ftyp' and len(raw)>=16 and raw[8:12] not in (b'avif',b'heic',b'heix',b'mif1'):return 'video/mp4'
+            if raw.startswith(b'\x1a\x45\xdf\xa3'):return 'video/webm'
+        else:
+            if raw[:4]==b'RIFF' and raw[8:12]==b'WAVE':return 'audio/wav'
+            if raw.startswith(b'OggS'):return 'audio/ogg'
+            if raw.startswith(b'ID3') or (len(raw)>3 and raw[0]==255 and raw[1]&224==224 and raw[1]&6):return 'audio/mpeg'
+        raise Problem(400,'Unsupported media format')
+    def alert_media_upload(self,aid,tid,kind,slot,raw):
+        self._media_slot(kind,slot)
+        if not isinstance(raw,bytes) or not 12<=len(raw)<=(15*1024*1024 if slot=='visual' else 5*1024*1024):raise Problem(400,'Invalid media size (15 MB visual / 5 MB audio)')
+        mime=self._media_mime(slot,raw);revision=secrets.token_urlsafe(12)
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True);self._alertbox(c,tid,True)
+            if c.execute('SELECT 1 FROM admin_community_holds WHERE community_id=?',(tid,)).fetchone():raise Problem(403,'Community restricted')
+            c.execute('INSERT INTO engagement_alert_media VALUES(?,?,?,?,?,?) ON CONFLICT(community_id,kind,slot) DO UPDATE SET mime=excluded.mime,revision=excluded.revision,payload=excluded.payload',(tid,kind,slot,mime,revision,raw));self.audit(c,tid,aid,'alertbox.media.upload')
+        return {'ok':True,'mime':mime,'revision':revision,'size':len(raw)}
+    def alert_media_read(self,kind,slot,revision,aid=None,tid=None,token=None):
+        self._media_slot(kind,slot)
+        with self.db() as c:
+            if token is not None:
+                box=c.execute('SELECT community_id FROM engagement_alertbox WHERE token=? AND enabled=1',(token,)).fetchone()
+                if not box:raise Problem(404,'Media not found')
+                tid=box['community_id']
+                if c.execute('SELECT 1 FROM admin_community_holds WHERE community_id=?',(tid,)).fetchone():raise Problem(404,'Media not found')
+            else:self.require(c,aid,tid,True)
+            r=c.execute('SELECT mime,payload FROM engagement_alert_media WHERE community_id=? AND kind=? AND slot=? AND revision=?',(tid,kind,slot,revision)).fetchone()
+            if not r:raise Problem(404,'Media not found')
+            return r['mime'],r['payload']
+    def _alert_media_index(self,c,tid):
+        result={}
+        for r in c.execute('SELECT kind,slot,mime,revision,length(payload) size FROM engagement_alert_media WHERE community_id=?',(tid,)):
+            result.setdefault(r['kind'],{})[r['slot']]={k:r[k] for k in ('mime','revision','size')}
+        return result
     def alertbox(self,aid,tid,data=None):
         t=now()
         with self.db() as c:
@@ -227,7 +272,13 @@ class EngagementPlatform(TrustPlatform):
                     if not enabled:c.execute('UPDATE engagement_alert SET plays=0 WHERE community_id=? AND plays+duration>?',(tid,t))
                 elif action=='test':
                     if not b['enabled']:raise Problem(409,'Enable AlertBox first')
-                    self._alert(c,tid,'member','talk2me','Test member','Test alert · no XP', 'test:'+secrets.token_urlsafe(12),t,True)
+                    kind=data.get('kind','member')
+                    if not isinstance(kind,str) or kind not in ALERT_TYPES:raise Problem(400,'Unknown alert type')
+                    self._alert(c,tid,kind,'talk2me','Test member' if kind=='member' else 'Test viewer','Test alert · no XP', 'test:'+secrets.token_urlsafe(12),t,True)
+                elif action=='remove_media':
+                    kind=data.get('kind');slot=data.get('slot')
+                    if not isinstance(kind,str) or not isinstance(slot,str):raise Problem(400,'Invalid media slot')
+                    self._media_slot(kind,slot);c.execute('DELETE FROM engagement_alert_media WHERE community_id=? AND kind=? AND slot=?',(tid,kind,slot))
                 elif action=='replay':
                     event=data.get('id');old=c.execute('SELECT * FROM engagement_alert WHERE community_id=? AND id=?',(tid,event)).fetchone()
                     if not b['enabled'] or not old:raise Problem(404,'Alert not available')
@@ -237,7 +288,7 @@ class EngagementPlatform(TrustPlatform):
                 else:raise Problem(400,'Unknown AlertBox action')
                 self.audit(c,tid,aid,'alertbox.'+action)
             b=self._alertbox(c,tid);subs=[dict(x) for x in c.execute('''SELECT a.provider,a.event_type,a.status FROM engagement_alert_sub a JOIN studio_connections s ON s.community_id=a.community_id AND s.provider=a.provider AND s.external_id=a.external_id AND s.updated=a.connection_updated WHERE a.community_id=? ORDER BY a.provider,a.event_type''',(tid,))]
-            return dict(enabled=bool(b['enabled']),token=b['token'],types=json.loads(b['types']),duration=b['duration'],sound=bool(b['sound']),history=[dict(x) for x in c.execute('SELECT id,kind,provider,name,detail,created FROM engagement_alert WHERE community_id=? ORDER BY id DESC LIMIT 30',(tid,))],subscriptions=subs,connected=[x[0] for x in c.execute("SELECT provider FROM studio_connections WHERE community_id=? AND provider IN ('kick','twitch')",(tid,))],server_time=t)
+            return dict(media=self._alert_media_index(c,tid),enabled=bool(b['enabled']),token=b['token'],types=json.loads(b['types']),duration=b['duration'],sound=bool(b['sound']),history=[dict(x) for x in c.execute('SELECT id,kind,provider,name,detail,created FROM engagement_alert WHERE community_id=? ORDER BY id DESC LIMIT 30',(tid,))],subscriptions=subs,connected=[x[0] for x in c.execute("SELECT provider FROM studio_connections WHERE community_id=? AND provider IN ('kick','twitch')",(tid,))],server_time=t)
     def alert_connect(self,aid,tid,p,origin):
         if p not in ('kick','twitch'):raise Problem(400,'Unknown provider')
         if not self.engagement_lock.acquire(False):raise Problem(409,'Another alert activation is running; retry shortly')
@@ -245,7 +296,6 @@ class EngagementPlatform(TrustPlatform):
             with self.db() as c:
                 c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True);box=self._alertbox(c,tid,True);r=c.execute('SELECT * FROM studio_connections WHERE community_id=? AND provider=?',(tid,p)).fetchone()
                 if not r:raise Problem(409,'Connect '+p+' first')
-                if not box['enabled']:raise Problem(409,'Enable AlertBox first')
                 ext=r['external_id'];updated=r['updated'];secret=box['secret'];types=json.loads(box['types'])
                 if not str(ext).isdigit():raise Problem(400,'Invalid channel identity')
             token=self._discovery_token(p);kw={'bearer':token};kw.update({'client_id':self.config['TWITCH_CLIENT_ID']} if p=='twitch' else {});url='https://api.kick.com/public/v1/events/subscriptions' if p=='kick' else 'https://api.twitch.tv/helix/eventsub/subscriptions';cb=origin+'/hooks/twitch-alert/'+tid
@@ -315,7 +365,11 @@ class EngagementPlatform(TrustPlatform):
             c.execute('BEGIN IMMEDIATE');box=c.execute('SELECT * FROM engagement_alertbox WHERE token=?',(token,)).fetchone()
             if box:
                 tid=box['community_id'];held=c.execute('SELECT 1 FROM admin_community_holds WHERE community_id=?',(tid,)).fetchone();row=c.execute('SELECT id,kind,provider,name,detail,plays,duration FROM engagement_alert WHERE community_id=? AND plays>0 AND plays<=? AND plays+duration>? ORDER BY id LIMIT 1',(tid,t,t)).fetchone() if box['enabled'] and not held else None
-                return {'kind':'alertbox','alert':dict(row) if row else None,'sound':bool(box['sound']),'server_time':t}
+                media={}
+                if row:
+                    for asset in c.execute('SELECT slot,mime,revision FROM engagement_alert_media WHERE community_id=? AND kind=?',(tid,row['kind'])):
+                        media[asset['slot']]={'mime':asset['mime'],'url':'/public/alert-media/'+token+'/'+row['kind']+'/'+asset['slot']+'/'+asset['revision']}
+                return {'kind':'alertbox','alert':dict(row) if row else None,'media':media,'sound':bool(box['sound']),'server_time':t}
             r=c.execute('SELECT * FROM engagement_settings WHERE token=?',(token,)).fetchone()
             if not r:raise Problem(404,'Overlay not found')
             tid=r['community_id'];held=c.execute('SELECT 1 FROM admin_community_holds WHERE community_id=?',(tid,)).fetchone();enabled=bool(r['enabled']) and not held

@@ -68,6 +68,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(raw)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         if cookie is not None:self.send_header('Set-Cookie',self.cookie(cookie))
         self.end_headers();self.wfile.write(raw)
+    def media_output(self,mime,raw):
+        # Chromium video needs byte ranges for reliable playback/metadata seeking.
+        n=len(raw);start=0;end=n-1;status=200;requested=self.headers.get('Range')
+        if requested:
+            import re
+            match=re.fullmatch(r'bytes=(\d*)-(\d*)',requested)
+            try:
+                if not match or not any(match.groups()):raise ValueError()
+                a,b=match.groups()
+                if a:start=int(a);end=min(n-1,int(b)) if b else n-1
+                else:start=max(0,n-int(b))
+                if not 0<=start<=end<n:raise ValueError()
+                status=206
+            except (ValueError,OverflowError):
+                self.send_response(416);self.send_header('Content-Range','bytes */'+str(n));self.send_header('Content-Length','0');self.end_headers();return
+        self.server.record(status);self.send_response(status);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(end-start+1));self.send_header('Accept-Ranges','bytes');self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('Cross-Origin-Resource-Policy','same-origin');self.send_header('Content-Security-Policy',"default-src 'none'; sandbox")
+        if status==206:self.send_header('Content-Range',f'bytes {start}-{end}/{n}')
+        self.end_headers();self.wfile.write(raw[start:end+1])
     def complete_oauth(self,aid,provider,state,code,cancelled=False):
         db=self.server.platform
         if provider not in ('kick','discord','twitch') or not isinstance(state,str) or not isinstance(code,str):raise Problem(400,'Invalid authorization response')
@@ -108,6 +126,26 @@ class Handler(BaseHTTPRequestHandler):
                     challenge=db.twitch_alert_hook(parts[2],self.headers,raw,payload) if parts[1]=='twitch-alert' else db.twitch_hook(parts[2],self.headers,raw,payload)
                     if challenge is not None:return self.output(200,challenge.encode(),'text/plain; charset=utf-8')
                 return self.output(200,{'ok':True})
+            if isinstance(db,EngagementPlatform):
+                parts=path.strip('/').split('/')
+                if not post and len(parts)==6 and parts[:2]==['public','alert-media']:
+                    self.server.rate(('alert-media-public',self.client_address[0]),120)
+                    return self.media_output(*db.alert_media_read(parts[3],parts[4],parts[5],token=parts[2]))
+                if len(parts) in (6,7) and parts[:2]==['api','communities'] and parts[3]=='alert-media':
+                    aid=db.account(self.token())['id'];tid=parts[2];kind=parts[4];slot=parts[5]
+                    if post and len(parts)==6:
+                        if self.headers.get('Origin')!=self.server.origin or self.headers.get('Content-Type','')!='application/octet-stream':raise Problem(403,'Request origin or content type rejected')
+                        db._media_slot(kind,slot)
+                        with db.db() as c:db.require(c,aid,tid,True)
+                        self.server.rate(('alert-media-upload',aid),20)
+                        try:n=int(self.headers.get('Content-Length','0'))
+                        except ValueError:raise Problem(400,'Invalid request size')
+                        if not 12<=n<=(15*1024*1024 if slot=='visual' else 5*1024*1024):raise Problem(400,'Invalid media size')
+                        raw=self.rfile.read(n)
+                        if len(raw)!=n:raise Problem(400,'Incomplete upload')
+                        return self.output(200,db.alert_media_upload(aid,tid,kind,slot,raw))
+                    if not post and len(parts)==7:return self.media_output(*db.alert_media_read(kind,slot,parts[6],aid=aid,tid=tid))
+                    raise Problem(404,'Not found')
             if post:
                 if self.headers.get('Origin')!=self.server.origin or self.headers.get('Content-Type','').split(';')[0]!='application/json':raise Problem(403,'Request origin or content type rejected')
                 try:n=int(self.headers.get('Content-Length','0'))
@@ -171,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
                 name='trust.html' if path=='/trust' else path[1:];ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
             if not post and path=='/api/trust/contact' and isinstance(db,TrustPlatform):return self.output(200,db.trust_contact)
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.14.4-live-studio' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.14.5-mission-planner' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
@@ -289,6 +327,7 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(db,MissionsPlatform):
                     if action=='missions':
                         return self.output(200,db.mission_create(aid,tid,data) if post else db.mission_list(aid,tid,query.get('owner',['0'])[0]=='1'))
+                    if post and action=='missions/update':return self.output(200,db.mission_update(aid,tid,data))
                     if post and action=='missions/archive':return self.output(200,db.mission_archive(aid,tid,data.get('id')))
                     if post and action=='missions/claim':
                         self.server.rate(('mission-claim',aid),20);return self.output(200,db.mission_claim(aid,tid,data))
@@ -354,6 +393,6 @@ def main():
     path=root/'talk2me-beta.sqlite3';snapshot=pre_upgrade_backup(path)
     if snapshot:print('Pre-upgrade database snapshot saved',flush=True)
     db=EngagementPlatform(path);db.start_engagement_worker();db.start_billing_worker();db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.14.4 listening on port {port}',flush=True)
+    print(f'TALK2ME 2.14.5 listening on port {port}',flush=True)
     app=App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local);app.start_monitor();app.serve_forever()
 if __name__=='__main__':main()

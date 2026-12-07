@@ -75,7 +75,7 @@ class MissionsPlatform(ActivityPlatform):
         today=utc_day(now())
         with self.db() as c:
             self.require(c,aid,tid,owner)
-            rows=c.execute('SELECT * FROM mission_defs WHERE community_id=? '+('' if owner else 'AND archived=0 AND start_day<=? AND end_day>=?')+' ORDER BY created DESC,id LIMIT 200',(tid,) if owner else (tid,today,today)).fetchall()
+            rows=c.execute('SELECT * FROM mission_defs WHERE community_id=? '+('' if owner else 'AND archived=0 AND start_day<=? AND end_day>=?')+(' ORDER BY CASE WHEN archived=0 AND end_day>=? THEN 0 ELSE 1 END,start_day DESC,created DESC,id LIMIT 300' if owner else ' ORDER BY created DESC,id LIMIT 200'),(tid,today) if owner else (tid,today,today)).fetchall()
             out=[]
             for r in rows:
                 if not owner and not self.mission_widget_enabled(c,tid,r['kind']):continue
@@ -84,14 +84,22 @@ class MissionsPlatform(ActivityPlatform):
                     claim=c.execute('SELECT a.choice,a.xp FROM mission_claims a JOIN mission_defs m ON m.id=a.mission_id WHERE m.community_id=? AND m.kind=? AND a.account_id=? AND a.period=?',(tid,r['kind'],aid,p)).fetchone()
                 v={k:r[k] for k in ('id','kind','title','description','xp','start_day','end_day','archived')};v.update(options=json.loads(r['options']),active=active(r,today),completed=claim is not None,earned=claim['xp'] if claim else 0)
                 if owner:
-                    v['answer']=r['answer'];v['has_code']=bool(r['code_hash']);v['completions']=c.execute('SELECT count(*) FROM mission_claims WHERE mission_id=?',(r['id'],)).fetchone()[0]
+                    v['enabled']=self.mission_widget_enabled(c,tid,r['kind']);v['answer']=r['answer'];v['has_code']=bool(r['code_hash']);v['completions']=c.execute('SELECT count(*) FROM mission_claims WHERE mission_id=?',(r['id'],)).fetchone()[0]
                 if r['kind']=='poll' and (owner or claim):
                     counts={x['choice']:x['n'] for x in c.execute('SELECT choice,count(*) n FROM mission_claims WHERE mission_id=? GROUP BY choice',(r['id'],))};v['votes']=[counts.get(i,0) for i in range(len(v['options']))]
                 out.append(v)
             return out
 
     def mission_create(self,aid,tid,data):
-        kind=data.get('kind');xp=data.get('xp');mid=uuid.uuid4().hex
+        return self._mission_save(aid,tid,data)
+
+    def mission_update(self,aid,tid,data):
+        mid=data.get('id')
+        if not isinstance(mid,str) or len(mid)!=32:raise Problem(400,'Invalid mission ID')
+        return self._mission_save(aid,tid,data,mid)
+
+    def _mission_save(self,aid,tid,data,edit_id=None):
+        kind=data.get('kind');xp=data.get('xp');mid=edit_id or uuid.uuid4().hex
         if kind not in KINDS or type(xp) is not int or not 0<=xp<=500:raise Problem(400,'Invalid mission type or XP (0–500)')
         title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description',''),0,1000,'description');start,end=dates(data,kind)
         options=[];answer=None;ch=''
@@ -103,12 +111,22 @@ class MissionsPlatform(ActivityPlatform):
             if kind=='quiz':
                 answer=data.get('answer')
                 if type(answer) is not int or not 0<=answer<len(options):raise Problem(400,'Select the correct answer')
-        if kind=='hotkey':ch=code_digest(mid,clean(data.get('code'),4,64,'hotkey').casefold())
+        if kind=='hotkey' and (not edit_id or data.get('code')):ch=code_digest(mid,clean(data.get('code'),4,64,'hotkey').casefold())
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
-            if c.execute('SELECT count(*) FROM mission_defs WHERE community_id=? AND archived=0',(tid,)).fetchone()[0]>=100:raise Problem(409,'Archive old missions first')
-            if kind!='custom' and c.execute('SELECT 1 FROM mission_defs WHERE community_id=? AND kind=? AND archived=0 AND start_day<=? AND end_day>=?',(tid,kind,end,start)).fetchone():raise Problem(409,'This mission type already exists for the selected dates')
-            c.execute('INSERT INTO mission_defs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(mid,tid,kind,title,desc,xp,start,end,json.dumps(options),answer,ch,0,now()));self.audit(c,tid,aid,'mission.create')
+            today=utc_day(now())
+            if edit_id:
+                old=c.execute('SELECT * FROM mission_defs WHERE community_id=? AND id=?',(tid,edit_id)).fetchone()
+                if not old:raise Problem(404,'Mission not found')
+                if old['archived'] or old['start_day']<=today or start<=today or c.execute('SELECT 1 FROM mission_claims WHERE mission_id=?',(mid,)).fetchone():raise Problem(409,'Only future, unclaimed missions can be edited')
+                if old['kind']!=kind:raise Problem(400,'Mission type cannot be changed')
+                if kind=='hotkey' and not ch:ch=old['code_hash']
+            elif c.execute('SELECT count(*) FROM mission_defs WHERE community_id=? AND archived=0 AND end_day>=?',(tid,today)).fetchone()[0]>=100:raise Problem(409,'Maximum 100 current or scheduled missions; archive unused missions first')
+            if kind!='custom' and c.execute('SELECT 1 FROM mission_defs WHERE community_id=? AND kind=? AND archived=0 AND start_day<=? AND end_day>=? AND id<>?',(tid,kind,end,start,mid)).fetchone():raise Problem(409,'This mission type already exists for the selected dates')
+            if edit_id:
+                c.execute('UPDATE mission_defs SET title=?,description=?,xp=?,start_day=?,end_day=?,options=?,answer=?,code_hash=? WHERE id=? AND community_id=?',(title,desc,xp,start,end,json.dumps(options),answer,ch,mid,tid));self.audit(c,tid,aid,'mission.update')
+            else:
+                c.execute('INSERT INTO mission_defs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(mid,tid,kind,title,desc,xp,start,end,json.dumps(options),answer,ch,0,now()));self.audit(c,tid,aid,'mission.create')
         return {'id':mid}
 
     def mission_archive(self,aid,tid,mid):
@@ -161,7 +179,7 @@ class MissionsPlatform(ActivityPlatform):
     def contest_list(self,aid,tid,owner=False):
         with self.db() as c:
             self.require(c,aid,tid,owner)
-            return [self.contest_view(c,r,aid,owner) for r in c.execute('SELECT * FROM contest_defs WHERE community_id=? '+('' if owner else 'AND (archived=0 OR id IN (SELECT contest_id FROM contest_winners WHERE account_id=?))')+' ORDER BY created DESC,id LIMIT 200',(tid,) if owner else (tid,aid))]
+            return [self.contest_view(c,r,aid,owner) for r in c.execute('SELECT * FROM contest_defs WHERE community_id=? '+('' if owner else 'AND (archived=0 OR id IN (SELECT contest_id FROM contest_winners WHERE account_id=?))')+(' ORDER BY CASE WHEN archived=0 AND end_day>=? THEN 0 ELSE 1 END,start_day DESC,created DESC,id LIMIT 300' if owner else ' ORDER BY created DESC,id LIMIT 200'),(tid,) if owner else (tid,aid))]
 
     def public_contests(self,aid):
         today=utc_day(now())
