@@ -1,5 +1,5 @@
 """Tenant-scoped missions and contests. No external provider calls."""
-import json, hashlib, hmac, secrets, uuid
+import json, hashlib, hmac, secrets, uuid, re
 from datetime import datetime, timezone, timedelta
 from platform_db import Problem, clean, now
 from activity import ActivityPlatform, utc_day
@@ -113,7 +113,9 @@ class MissionsPlatform(ActivityPlatform):
         return self._mission_save(aid,tid,data,mid)
 
     def _mission_save(self,aid,tid,data,edit_id=None):
-        kind=data.get('kind');xp=data.get('xp');mid=edit_id or uuid.uuid4().hex
+        kind=data.get('kind');xp=data.get('xp');request_id=data.get('request_id') if not edit_id else None
+        if request_id is not None and (not isinstance(request_id,str) or not re.fullmatch(r'[0-9a-f]{32}',request_id)):raise Problem(400,'Invalid mission save request')
+        mid=edit_id or request_id or uuid.uuid4().hex
         if kind not in KINDS or type(xp) is not int or not 0<=xp<=500:raise Problem(400,'Invalid mission type or XP (0–500)')
         if kind=='checkin':raise Problem(400,'Daily Check-in is automatic; configure its reward in XP Widgets')
         title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description',''),0,1000,'description');start,end=dates(data,kind)
@@ -130,6 +132,12 @@ class MissionsPlatform(ActivityPlatform):
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
             today=utc_day(now())
+            if request_id:
+                existing=c.execute('SELECT * FROM mission_defs WHERE id=?',(mid,)).fetchone()
+                if existing:
+                    if existing['community_id']!=tid:raise Problem(409,'Save request conflict; reopen the editor')
+                    if existing['archived'] or (existing['kind'],existing['title'],existing['description'],existing['xp'],existing['start_day'],existing['end_day'],json.loads(existing['options']),existing['answer'],existing['code_hash'])!=(kind,title,desc,xp,start,end,options,answer,ch):raise Problem(409,'This save request already created content. Reopen the planner to edit it.')
+                    return {'id':mid,'mission':self._saved_mission_view(c,existing,today)}
             if edit_id:
                 old=c.execute('SELECT * FROM mission_defs WHERE community_id=? AND id=?',(tid,edit_id)).fetchone()
                 if not old:raise Problem(404,'Mission not found')
@@ -142,7 +150,16 @@ class MissionsPlatform(ActivityPlatform):
                 c.execute('UPDATE mission_defs SET title=?,description=?,xp=?,start_day=?,end_day=?,options=?,answer=?,code_hash=? WHERE id=? AND community_id=?',(title,desc,xp,start,end,json.dumps(options),answer,ch,mid,tid));self.audit(c,tid,aid,'mission.update')
             else:
                 c.execute('INSERT INTO mission_defs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(mid,tid,kind,title,desc,xp,start,end,json.dumps(options),answer,ch,0,now()));self.audit(c,tid,aid,'mission.create')
-        return {'id':mid}
+            saved=c.execute('SELECT * FROM mission_defs WHERE id=? AND community_id=?',(mid,tid)).fetchone()
+            result={'id':mid,'mission':self._saved_mission_view(c,saved,today)}
+        return result
+
+    def _saved_mission_view(self,c,r,today):
+        v={k:r[k] for k in ('id','kind','title','description','xp','start_day','end_day','archived')}
+        v.update(options=json.loads(r['options']),active=active(r,today),completed=False,earned=0,enabled=self.mission_widget_enabled(c,r['community_id'],r['kind']),answer=r['answer'],has_code=bool(r['code_hash']),completions=c.execute('SELECT count(*) FROM mission_claims WHERE mission_id=?',(r['id'],)).fetchone()[0])
+        if r['kind']=='poll':
+            counts={x['choice']:x['n'] for x in c.execute('SELECT choice,count(*) n FROM mission_claims WHERE mission_id=? GROUP BY choice',(r['id'],))};v['votes']=[counts.get(i,0) for i in range(len(v['options']))]
+        return v
 
     def mission_archive(self,aid,tid,mid):
         with self.db() as c:
