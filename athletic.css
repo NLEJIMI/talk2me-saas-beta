@@ -292,3 +292,48 @@ body.workspace-mode .engagement-card label.checkline input,.engagement-card labe
 
 /* V2.14.3: accessible preset duration stepper. */
 .battle-duration-field{grid-column:1/-1;min-width:0;display:grid;gap:7px}.battle-duration-picker{display:grid;grid-template-columns:46px minmax(0,1fr) 46px;align-items:stretch;gap:9px;min-width:0}.battle-duration-picker button.battle-duration-arrow{grid-column:auto;min-width:0;width:100%;padding:0!important;min-height:48px;font-size:32px!important;line-height:1!important;display:grid;place-items:center}.battle-duration-picker button:disabled{opacity:.35;cursor:not-allowed}.battle-duration-value{display:grid;place-content:center;justify-items:center;gap:2px;min-width:0;min-height:48px;border:1px solid #30475e;border-radius:12px;background:#0d1926;box-shadow:inset 2px 3px 7px #07111b;padding:5px 8px;text-align:center}.battle-duration-value strong{font-family:var(--t2-display);font-weight:900;color:#f5f8fa;font-size:clamp(16px,2vw,20px);line-height:1.2}.battle-duration-value small{font-size:11px}.battle-timer{white-space:nowrap;font-size:clamp(11px,2.7vw,15px)}.battle-top>b{min-width:0;overflow-wrap:anywhere}
+
+/* V2.14.4 — Live Studio product library and focused control windows. */
+body #live-tool-gallery{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));max-width:1200px;gap:14px;align-items:stretch}
+body #live-tool-gallery .live-product-tile{min-height:200px}
+body #live-tool-gallery .live-product-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+body #live-tool-gallery .live-product-actions .button,body #live-tool-gallery .live-product-actions button{min-height:34px;font-size:12px;padding:8px 11px;white-space:nowrap;flex:0 1 auto}
+body.raffle-mode.workspace-mode .workspace-layout{max-width:1140px;padding:16px;margin:auto}
+body.raffle-mode.workspace-mode .content{width:100%;padding:0;min-width:0}
+body.raffle-mode .live-window-header{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:12px;margin:0 0 10px;padding:12px 16px}
+body.raffle-mode .live-window-header h2{margin:0!important;font-size:24px}
+body.raffle-mode .live-window-header>small{flex:1;min-width:150px}
+body.raffle-mode .giveaway-control-room{grid-template-columns:minmax(0, .8fr) minmax(0,1.2fr);gap:16px;align-items:start}
+body.raffle-mode #live-tool-detail .giveaway-settings,body.raffle-mode #live-tool-detail .giveaway-participants{padding:16px;min-width:0}
+body.raffle-mode #live-tool-detail .giveaway-settings h3,body.raffle-mode #live-tool-detail .giveaway-participants h3{font-size:17px;margin:0 0 12px}
+body.raffle-mode .giveaway-participants{min-height:540px;display:flex;flex-direction:column;gap:10px}
+body.raffle-mode .giveaway-participants-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+body.raffle-mode .giveaway-participants-head h3{margin:0!important}
+body.raffle-mode .giveaway-participants .live-entry-list{max-height:430px;overflow:auto;min-height:70px}
+body.raffle-mode .giveaway-participants .live-entry-row{border:1px solid #ffffff0f;border-radius:12px;background:var(--t2-inset);padding:10px 12px;margin:5px 0}
+body.raffle-mode .giveaway-participants .live-entry-row button{min-width:36px;font-size:18px;padding:4px 10px}
+body.raffle-mode .giveaway-settings form{display:grid;gap:9px}
+body.raffle-mode .giveaway-settings details{padding:10px;background:var(--t2-inset);border:1px solid #ffffff12;border-radius:12px;margin:5px 0}
+body.raffle-mode .giveaway-settings details summary{cursor:pointer;font-size:13px;font-weight:700}
+body.raffle-mode .giveaway-settings details[open]>*:not(summary){margin-top:8px}
+body.raffle-mode #live-tool-detail .giveaway-settings .raffle-draw-control{background:transparent;box-shadow:none;border:0;padding:10px 0 0;margin:6px 0 0}
+body.raffle-mode .giveaway-settings .raffle-action-row,body.raffle-mode .giveaway-settings .raffle-action-row .actions{display:grid;grid-template-columns:1fr;gap:8px;width:100%}
+body.raffle-mode .giveaway-settings .giveaway-draw-primary,body.raffle-mode .giveaway-settings>button{width:100%}
+body.raffle-mode .giveaway-settings .giveaway-extra-actions button{width:100%;margin-top:5px}
+body.raffle-mode .giveaway-participants .raffle-history{margin-top:auto!important;box-shadow:none!important;padding:12px!important}
+body.raffle-mode.alert-window-mode #alertbox-root{width:100%;max-width:900px;margin:0 auto}
+body.raffle-mode.alert-window-mode #alertbox-root .alertbox-panel{margin:0}
+body.raffle-mode.alert-window-mode #alertbox-root .alertbox-panel>h3{display:none}
+@media(max-width:700px){body #live-tool-gallery{grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr))}body.raffle-mode .giveaway-control-room{grid-template-columns:1fr}body.raffle-mode .giveaway-participants{min-height:280px}body.raffle-mode.workspace-mode .workspace-layout{padding:10px}body.raffle-mode .live-window-header>small{flex-basis:100%}}
+/* Keep the primary draw action in the initial popup viewport. */
+body.giveaway-window-mode #live-tool-detail .live-window-header{padding:9px 14px;margin-bottom:0;gap:8px}
+body.giveaway-window-mode #live-tool-detail .live-window-header h2{font-size:21px}
+body.giveaway-window-mode .giveaway-settings form{gap:6px}
+body.giveaway-window-mode .giveaway-settings form label{gap:4px;margin:0}
+body.giveaway-window-mode .giveaway-settings form input:not([type=checkbox]),body.giveaway-window-mode .giveaway-settings form select{min-height:36px;padding:8px 12px}
+body.giveaway-window-mode .giveaway-settings form button[type=submit],body.giveaway-window-mode .giveaway-settings form>button:not([type]){background:var(--t2-surface-top);box-shadow:none;border:1px solid #ffffff15}
+body.giveaway-window-mode .giveaway-settings .giveaway-copy-obs{min-height:32px;padding:6px 10px}
+body.giveaway-window-mode .giveaway-settings details{padding:7px 10px;margin:3px 0}
+body.giveaway-window-mode .giveaway-settings .raffle-draw-control>p{margin:2px 0 6px}
+body.giveaway-window-mode .giveaway-settings .giveaway-extra-actions{margin-top:0}
+body.giveaway-window-mode .giveaway-settings>button{margin-top:6px}
