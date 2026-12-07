@@ -237,7 +237,7 @@ class MissionsPlatform(ActivityPlatform):
     def contest_list(self,aid,tid,owner=False):
         with self.db() as c:
             self.require(c,aid,tid,owner)
-            return [self.contest_view(c,r,aid,owner) for r in c.execute('SELECT * FROM contest_defs WHERE community_id=? '+('' if owner else 'AND (archived=0 OR id IN (SELECT contest_id FROM contest_winners WHERE account_id=?))')+(' ORDER BY CASE WHEN archived=0 AND end_day>=? THEN 0 ELSE 1 END,start_day DESC,created DESC,id LIMIT 300' if owner else ' ORDER BY created DESC,id LIMIT 200'),(tid,) if owner else (tid,aid))]
+            return [self.contest_view(c,r,aid,owner) for r in c.execute('SELECT * FROM contest_defs WHERE community_id=? '+('' if owner else 'AND (archived=0 OR id IN (SELECT contest_id FROM contest_winners WHERE account_id=?))')+(' ORDER BY CASE WHEN archived=0 AND end_day>=? THEN 0 ELSE 1 END,start_day DESC,created DESC,id LIMIT 300' if owner else ' ORDER BY created DESC,id LIMIT 200'),(tid,utc_day(now())) if owner else (tid,aid))]
 
     def public_contests(self,aid):
         today=utc_day(now())
@@ -265,7 +265,14 @@ class MissionsPlatform(ActivityPlatform):
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
             r=c.execute('SELECT * FROM contest_defs WHERE community_id=? AND id=?',(tid,cid)).fetchone()
             if not r:raise Problem(404,'Contest not found')
-            if action=='archive':c.execute('UPDATE contest_defs SET archived=1 WHERE id=?',(cid,))
+            if action=='edit':
+                if r['archived'] or r['end_day']<utc_day(now()):raise Problem(409,'Closed competitions cannot be edited')
+                if c.execute('SELECT 1 FROM contest_entries WHERE contest_id=? LIMIT 1',(cid,)).fetchone():raise Problem(409,'Competition already has entries. Rules, prizes and dates are locked.')
+                title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description'),1,1800,'rules');prize=clean(data.get('prize'),1,300,'prize');vis=data.get('visibility');start,end=dates(data)
+                if vis not in ('public','private'):raise Problem(400,'Invalid visibility')
+                if end<utc_day(now()):raise Problem(400,'End date cannot be in the past')
+                c.execute('UPDATE contest_defs SET title=?,description=?,prize=?,visibility=?,start_day=?,end_day=? WHERE community_id=? AND id=?',(title,desc,prize,vis,start,end,tid,cid))
+            elif action=='archive':c.execute('UPDATE contest_defs SET archived=1 WHERE id=?',(cid,))
             elif action=='winner':
                 if utc_day(now())<=r['end_day'] and not r['archived']:raise Problem(409,'Close entries first (end date or archive)')
                 if not c.execute('SELECT 1 FROM contest_entries WHERE contest_id=? AND account_id=?',(cid,target)).fetchone():raise Problem(404,'Entry not found')
