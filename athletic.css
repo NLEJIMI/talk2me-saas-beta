@@ -398,3 +398,28 @@ body #mission-dialog:not([open]){display:none!important}body #mission-dialog::ba
 
 /* V2.14.9: visible save progress and recoverable errors. */
 #mission-create-status:not(:empty){display:block;padding:10px 12px;border-radius:10px;background:#0a1420;color:#d7e9f8;font-size:13px;line-height:1.45;overflow-wrap:anywhere;margin:0}#mission-create-status[data-state=error]{color:#ffcbab;border:1px solid #98694e}#mission-create-status[data-state=pending]{color:#9bcfff;border:1px solid #305d82}#mission-save:disabled{opacity:.7;cursor:wait}
+
+
+/* V2.14.10: compact mission calendar, without changing editor behavior. */
+body.workspace-mode .mission-day{gap:9px;padding:11px}
+body.workspace-mode .mission-day-head{min-height:74px;padding-bottom:7px}
+body.workspace-mode .mission-day-row{gap:5px;margin-bottom:0}
+body.workspace-mode .mission-day-grid .mission-slot{min-height:54px!important;padding:7px 8px!important;gap:3px!important;border-radius:9px!important;justify-content:center!important;box-shadow:none!important}
+body.workspace-mode .mission-day-grid .mission-slot.is-missing,
+body.workspace-mode .mission-day-grid .mission-slot.is-disabled,
+body.workspace-mode .mission-day-grid .mission-slot.is-past,
+body.workspace-mode .mission-week-poll button.mission-slot.is-missing{min-height:44px!important;padding:5px 8px!important;gap:3px!important;border-radius:8px!important;box-shadow:none!important}
+body.workspace-mode .mission-day-grid .mission-slot.is-missing,
+body.workspace-mode .mission-week-poll button.mission-slot.is-missing{background:rgba(7,17,28,.26)!important;border-color:#344b60!important}
+body.workspace-mode .mission-slot.is-missing .mission-slot-state{font-size:10px!important;font-weight:700!important}
+body.workspace-mode .mission-slot.is-missing .mission-slot-title{font-size:11px!important;line-height:1.2!important}
+body.workspace-mode .mission-slot.is-missing .mission-state-dot{width:5px;height:5px}
+body.workspace-mode .mission-day-grid .mission-slot.is-scheduled .mission-slot-title,
+body.workspace-mode .mission-day-grid .mission-slot.is-active .mission-slot-title{-webkit-line-clamp:2}
+body.workspace-mode .mission-day-grid button.mission-slot:not(:disabled):hover,
+body.workspace-mode .mission-week-poll button.mission-slot:not(:disabled):hover{background:#20394f!important;border-color:#5587aa!important}
+body.workspace-mode button.mission-slot:focus-visible{outline:2px solid #69bcff;outline-offset:2px}
+body.workspace-mode .mission-week-poll{padding:12px 14px;gap:12px;margin-top:12px}
+body.workspace-mode .mission-week-poll .mission-slot{min-height:44px!important;padding:7px 10px!important;gap:3px!important;border-radius:9px!important;box-shadow:none!important}
+@media(max-width:1450px){body.workspace-mode .mission-day{padding:9px;gap:8px}}
+@media(max-width:700px){body.workspace-mode .mission-day-head{min-height:66px!important}body.workspace-mode .mission-day-grid .mission-slot{min-height:54px!important}body.workspace-mode .mission-day-grid .mission-slot.is-missing{min-height:44px!important}}
