@@ -101,6 +101,7 @@ class TrustPlatform(BillingPlatform):
           'linked_accounts':'SELECT provider,external_id,label FROM xp_identity WHERE account_id=?',
           'xp_history':'SELECT community_id,provider,day,xp,messages,last_at FROM xp_daily WHERE account_id=?',
           'mission_claims':'SELECT mission_id,period,choice,xp,created FROM mission_claims WHERE account_id=?',
+          'emoji_attempts':'SELECT i.id instance_id,i.community_id,i.day,i.question_id,json_extract(i.snapshot,\'$.version\') content_version,a.started,a.deadline,a.submitted,a.choice,a.options,a.status,a.awarded,a.completed FROM emoji_attempts a JOIN emoji_instances i ON i.id=a.instance_id WHERE a.account_id=?',
           'competition_entries':'SELECT contest_id,submission,created FROM contest_entries WHERE account_id=?',
           'competition_rewards':'SELECT w.contest_id,w.rank,COALESCE(p.reward,d.prize) prize,w.delivered,w.created,w.delivered_at FROM contest_winners w JOIN contest_defs d ON d.id=w.contest_id LEFT JOIN contest_prizes p ON p.contest_id=w.contest_id AND p.rank=w.rank WHERE w.account_id=?',
           'ranking_rewards':'SELECT community_id,month,rank,xp,reward,delivered_at FROM core_ranks WHERE account_id=?',

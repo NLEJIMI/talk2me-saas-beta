@@ -103,7 +103,7 @@ class MissionsPlatform(ActivityPlatform):
         today=utc_day(now())
         with self.db() as c:
             self.require(c,aid,tid,owner)
-            rows=c.execute('SELECT * FROM mission_defs WHERE community_id=? '+('' if owner else 'AND archived=0 AND start_day<=? AND end_day>=?')+(' ORDER BY CASE WHEN archived=0 AND end_day>=? THEN 0 ELSE 1 END,start_day DESC,created DESC,id LIMIT 300' if owner else ' ORDER BY created DESC,id LIMIT 200'),(tid,today) if owner else (tid,today,today)).fetchall()
+            rows=c.execute("SELECT * FROM mission_defs WHERE community_id=? AND kind<>'emoji' "+('' if owner else 'AND archived=0 AND start_day<=? AND end_day>=?')+(' ORDER BY CASE WHEN archived=0 AND end_day>=? THEN 0 ELSE 1 END,start_day DESC,created DESC,id LIMIT 300' if owner else ' ORDER BY created DESC,id LIMIT 200'),(tid,today) if owner else (tid,today,today)).fetchall()
             if not owner:
                 rows=[r for r in rows if r['kind']!='checkin']
                 if self.mission_widget_enabled(c,tid,'checkin'):
@@ -182,7 +182,7 @@ class MissionsPlatform(ActivityPlatform):
                 if old['archived'] or old['start_day']<=today or start<=today or c.execute('SELECT 1 FROM mission_claims WHERE mission_id=?',(mid,)).fetchone():raise Problem(409,'Only future, unclaimed missions can be edited')
                 if old['kind']!=kind:raise Problem(400,'Mission type cannot be changed')
                 if kind=='hotkey' and not ch:ch=old['code_hash']
-            elif c.execute('SELECT count(*) FROM mission_defs WHERE community_id=? AND archived=0 AND kind<>\'checkin\' AND end_day>=?',(tid,today)).fetchone()[0]>=100:raise Problem(409,'Maximum 100 current or scheduled missions; archive unused missions first')
+            elif c.execute('SELECT count(*) FROM mission_defs WHERE community_id=? AND archived=0 AND kind NOT IN (\'checkin\',\'emoji\') AND end_day>=?',(tid,today)).fetchone()[0]>=100:raise Problem(409,'Maximum 100 current or scheduled missions; archive unused missions first')
             if kind!='custom' and c.execute('SELECT 1 FROM mission_defs WHERE community_id=? AND kind=? AND archived=0 AND start_day<=? AND end_day>=? AND id<>?',(tid,kind,end,start,mid)).fetchone():raise Problem(409,'This mission type already exists for the selected dates')
             if edit_id:
                 c.execute('UPDATE mission_defs SET title=?,description=?,xp=?,start_day=?,end_day=?,options=?,answer=?,code_hash=? WHERE id=? AND community_id=?',(title,desc,xp,start,end,json.dumps(options),answer,ch,mid,tid));self.audit(c,tid,aid,'mission.update')
@@ -202,7 +202,7 @@ class MissionsPlatform(ActivityPlatform):
     def mission_archive(self,aid,tid,mid):
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
-            if not c.execute('UPDATE mission_defs SET archived=1 WHERE community_id=? AND id=?',(tid,mid)).rowcount:raise Problem(404,'Mission not found')
+            if not c.execute('UPDATE mission_defs SET archived=1 WHERE community_id=? AND id=? AND kind<>\'emoji\'',(tid,mid)).rowcount:raise Problem(404,'Mission not found')
             self.audit(c,tid,aid,'mission.archive')
         return {'ok':True}
 
@@ -212,7 +212,7 @@ class MissionsPlatform(ActivityPlatform):
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid)
             automatic=mid==checkin_id(tid,today)
             r=self._auto_checkin(c,tid,today) if automatic else c.execute('SELECT * FROM mission_defs WHERE id=? AND community_id=?',(mid,tid)).fetchone()
-            if not r or (r['kind']=='checkin' and not automatic) or not active(r,today):raise Problem(404,'Mission not available')
+            if not r or r['kind']=='emoji' or (r['kind']=='checkin' and not automatic) or not active(r,today):raise Problem(404,'Mission not available')
             p=period(r,today);kind=r['kind']
             if not self.mission_widget_enabled(c,tid,kind):raise Problem(409,'Mission widget disabled')
             if c.execute('SELECT 1 FROM mission_claims WHERE mission_id=? AND account_id=? AND period=?',(mid,aid,p)).fetchone():raise Problem(409,'Already completed')

@@ -7,6 +7,7 @@ from platform_db import Problem, now
 from activity import utc_day, fresh
 from core import CorePlatform
 from missions import CHECKIN_DEFAULT_XP
+from emoji_missions import EmojiMixin
 
 CATALOG={
  'checkin':('Daily Check-in','mission',True,0,0),
@@ -37,11 +38,20 @@ def deck():
 
 def defaults(k):return {'reward':CHECKIN_DEFAULT_XP} if k=='checkin' else {'decision_seconds':30,'min_bet':10,'max_bet':100,'daily_limit':10} if k=='blackjack' else {'entry_seconds':30,'race_seconds':15,'min_bet':10,'max_bet':100,'daily_limit':10} if k=='horse' else {}
 
-class WidgetPlatform(CorePlatform):
+class WidgetPlatform(EmojiMixin,CorePlatform):
     def __init__(self,*args,**kw):
         super().__init__(*args,**kw)
-        with self.db() as c:c.executescript(SCHEMA)
+        with self.db() as c:
+            c.executescript(SCHEMA)
+            self.init_emoji(c)
+    def mission_list(self,aid,tid,owner=False):
+        rows=super().mission_list(aid,tid,owner)
+        if not owner:
+            item=self.emoji(aid,tid)
+            if item:rows.append(item)
+        return rows
     def mission_widget_enabled(self,c,tid,kind):
+        if kind=='emoji':return self._emoji_setting(c,tid)[0]
         r=c.execute('SELECT enabled FROM widget_registry WHERE community_id=? AND kind=?',(tid,kind)).fetchone()
         return not r or bool(r[0])
     def checkin_reward(self,c,tid):
@@ -56,6 +66,8 @@ class WidgetPlatform(CorePlatform):
         c.execute('INSERT OR IGNORE INTO widget_registry VALUES(?,?,?,?,?)',(tid,k,int(CATALOG[k][2]),json.dumps(defaults(k)),secrets.token_urlsafe(32) if CATALOG[k][1]=='game' else None))
         return self._registry(c,tid,k)
     def widgets(self,aid,tid,data=None):
+        if data is not None and data.get('kind')=='emoji':
+            self.emoji_settings(aid,tid,data);data=None
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');owner=self.require(c,aid,tid)=='owner'
             if data is not None:
@@ -82,6 +94,8 @@ class WidgetPlatform(CorePlatform):
                 else:
                     r=self._ensure(c,tid,k) if owner else self._registry(c,tid,k);enabled=bool(r['enabled']);cfg=json.loads(r['config']) if owner or CATALOG[k][1]=='game' else {};token=r['token'] if owner else None
                 if owner or enabled:out.append(dict(kind=k,title=title,category=category,enabled=enabled,config=cfg,width=w,height=h,**({'token':token} if owner and token else {})))
+            enabled,cfg=self._emoji_setting(c,tid)
+            if owner or enabled:out.append(dict(kind='emoji',title='Daily Emoji',category='mission',enabled=enabled,config=cfg if owner else {},width=0,height=0))
             return out
     @staticmethod
     def _save(c,tid,k,n,phase,deadline,state):
@@ -262,6 +276,7 @@ class WidgetPlatform(CorePlatform):
                 try:
                     with self.db() as c:
                         c.execute('BEGIN IMMEDIATE');t=now()
+                        self._emoji_expire_all(c,t)
                         for r in c.execute("SELECT g.community_id,g.kind FROM widget_games g JOIN widget_registry w ON w.community_id=g.community_id AND w.kind=g.kind WHERE w.enabled=1 AND g.phase!='idle' AND g.deadline<=?",(t,)).fetchall():self._tick(c,r['community_id'],r['kind'],t)
                 except Exception as e:print('Widget worker:',type(e).__name__,flush=True)
                 time.sleep(1)

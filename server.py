@@ -150,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get('Origin')!=self.server.origin or self.headers.get('Content-Type','').split(';')[0]!='application/json':raise Problem(403,'Request origin or content type rejected')
                 try:n=int(self.headers.get('Content-Length','0'))
                 except ValueError:raise Problem(400,'Invalid request')
-                if not 0<n<=(2_950_000 if path.endswith(('/contests','/contests/manage')) else 1_450_000 if path.endswith(('/image/logo','/image/banner','/content')) else 131072 if path.endswith('/rewards') else 32768):raise Problem(400,'Invalid request size')
+                if not 0<n<=(1_500_000 if path=='/api/super-admin/mission-library' else 2_950_000 if path.endswith(('/contests','/contests/manage')) else 1_450_000 if path.endswith(('/image/logo','/image/banner','/content')) else 131072 if path.endswith('/rewards') else 32768):raise Problem(400,'Invalid request size')
                 try:data=json.loads(self.rfile.read(n))
                 except Exception:raise Problem(400,'Invalid JSON')
                 if not isinstance(data,dict):raise Problem(400,'Invalid JSON object')
@@ -209,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
                 name='trust.html' if path=='/trust' else path[1:];ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
             if not post and path=='/api/trust/contact' and isinstance(db,TrustPlatform):return self.output(200,db.trust_contact)
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.15.0-member-navigation' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.15.1-daily-emoji' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
@@ -280,6 +280,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.output(200,{'location':self.complete_oauth(aid,data.get('provider'),data.get('state'),data.get('code'),data.get('cancelled') is True)})
             if isinstance(db,CommercialPlatform):
                 if not post and path=='/api/commercial/access':return self.output(200,db.commercial_access(aid))
+                if path=='/api/super-admin/mission-library' and isinstance(db,WidgetPlatform):
+                    if post:self.server.rate(('emoji-admin',aid),20)
+                    q={k:v[0] for k,v in parse_qs(urlsplit(self.path).query).items()}
+                    return self.output(200,db.emoji_admin(aid,data if post else None,q))
                 if path.startswith('/api/super-admin/'):
                     section=path.split('/')[-1];q=parse_qs(urlsplit(self.path).query)
                     try:page=int(q.get('page',['1'])[0])
@@ -315,6 +319,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.output(200,db.live_tools(aid,tid,action.split('/')[-1] if '/' in action else None,data if post else None))
                 if isinstance(db,WidgetPlatform):
                     if action=='widgets':return self.output(200,db.widgets(aid,tid,data if post else None))
+                    if action=='missions/emoji':
+                        if post:self.server.rate(('emoji-attempt',aid),30)
+                        return self.output(200,db.emoji(aid,tid,data if post else None))
                     if action in ('game/blackjack','game/horse'):
                         if post:self.server.rate(('widget-game',aid),40)
                         return self.output(200,db.game(aid,tid,action.split('/')[1],data if post else None))
@@ -403,6 +410,6 @@ def main():
     path=root/'talk2me-beta.sqlite3';snapshot=pre_upgrade_backup(path)
     if snapshot:print('Pre-upgrade database snapshot saved',flush=True)
     db=EngagementPlatform(path);db.start_engagement_worker();db.start_billing_worker();db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.14.16 listening on port {port}',flush=True)
+    print(f'TALK2ME 2.15.1 listening on port {port}',flush=True)
     app=App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local);app.start_monitor();app.serve_forever()
 if __name__=='__main__':main()
