@@ -1,6 +1,7 @@
 """Tenant-scoped missions and contests. No external provider calls."""
 import json, hashlib, hmac, secrets, uuid, re, base64, io
 from PIL import Image, ImageOps
+from urllib.parse import urlsplit
 from datetime import datetime, timezone, timedelta
 from platform_db import Problem, clean, now
 from activity import ActivityPlatform, utc_day
@@ -27,6 +28,9 @@ CREATE TABLE IF NOT EXISTS contest_artwork (
  desktop BLOB, mobile BLOB, enabled INTEGER NOT NULL DEFAULT 1,
  featured INTEGER NOT NULL DEFAULT 1, carousel INTEGER NOT NULL DEFAULT 0,
  focal TEXT NOT NULL DEFAULT 'center');
+CREATE TABLE IF NOT EXISTS contest_destinations (
+ contest_id TEXT PRIMARY KEY REFERENCES contest_defs(id) ON DELETE CASCADE,
+ url TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS contest_prizes (
  contest_id TEXT NOT NULL REFERENCES contest_defs(id) ON DELETE CASCADE,
  rank INTEGER NOT NULL CHECK(rank BETWEEN 1 AND 100), reward TEXT NOT NULL, PRIMARY KEY(contest_id,rank));
@@ -303,6 +307,25 @@ class MissionsPlatform(ActivityPlatform):
             if not image:raise Problem(404,'Banner not found')
             return image
 
+    def _save_contest_destination(self,c,cid,data):
+        if 'destination_url' not in data:return
+        url=clean(data['destination_url'],0,2048,'participation link')
+        if not url:
+            c.execute('DELETE FROM contest_destinations WHERE contest_id=?',(cid,));return
+        try:
+            parsed=urlsplit(url)
+            if (parsed.scheme!='https' or not parsed.hostname or parsed.username is not None or parsed.password is not None or any(ch.isspace() or ord(ch)<32 or ord(ch)==127 for ch in url) or '\\' in url or '%' in parsed.netloc):raise ValueError()
+            _=parsed.port
+        except ValueError:raise Problem(400,'Enter a valid HTTPS participation link') from None
+        c.execute('INSERT INTO contest_destinations(contest_id,url) VALUES(?,?) ON CONFLICT(contest_id) DO UPDATE SET url=excluded.url',(cid,url))
+
+    def contest_destination(self,c,cid,tid,aid):
+        # External invitation links may be private even for public competitions.
+        try:self.require(c,aid,tid)
+        except Problem:return ''
+        r=c.execute('SELECT url FROM contest_destinations WHERE contest_id=?',(cid,)).fetchone()
+        return r['url'] if r else ''
+
     def contest_create(self,aid,tid,data):
         title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description'),1,1800,'rules');prize,prizes=self._contest_prize_input(data);vis=data.get('visibility');start,end=dates(data)
         if vis not in ('public','private'):raise Problem(400,'Invalid visibility')
@@ -310,14 +333,14 @@ class MissionsPlatform(ActivityPlatform):
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
             if c.execute('SELECT count(*) FROM contest_defs WHERE community_id=? AND archived=0',(tid,)).fetchone()[0]>=100:raise Problem(409,'Archive old contests first')
-            c.execute('INSERT INTO contest_defs VALUES(?,?,?,?,?,?,?,?,?,?)',(cid,tid,title,desc,prize,vis,start,end,0,now()));self._save_contest_prizes(c,cid,prizes);self._save_contest_artwork(c,cid,artwork);self.audit(c,tid,aid,'contest.create')
+            c.execute('INSERT INTO contest_defs VALUES(?,?,?,?,?,?,?,?,?,?)',(cid,tid,title,desc,prize,vis,start,end,0,now()));self._save_contest_prizes(c,cid,prizes);self._save_contest_artwork(c,cid,artwork);self._save_contest_destination(c,cid,data);self.audit(c,tid,aid,'contest.create')
         return {'id':cid}
 
     def contest_view(self,c,r,aid,owner=False):
         v={k:r[k] for k in ('id','community_id','title','description','prize','visibility','start_day','end_day','archived')};v['active']=active(r,utc_day(now()));v['community']=c.execute('SELECT name FROM communities WHERE id=?',(r['community_id'],)).fetchone()[0]
         e=c.execute('SELECT submission FROM contest_entries WHERE contest_id=? AND account_id=?',(r['id'],aid)).fetchone();w=c.execute('SELECT w.delivered,w.rank,p.reward FROM contest_winners w LEFT JOIN contest_prizes p ON p.contest_id=w.contest_id AND p.rank=w.rank WHERE w.contest_id=? AND w.account_id=?',(r['id'],aid)).fetchone();v.update(entered=e is not None,submission=e['submission'] if e else '',won=w is not None,delivered=bool(w and w['delivered']))
         v['prizes']=self.contest_prizes(c,r['id']);v['winner_rank']=w['rank'] if w else None;v['winner_reward']=(w['reward'] or r['prize']) if w else None
-        v.update(self.contest_artwork_view(c,r['id']))
+        v.update(self.contest_artwork_view(c,r['id']));v['destination_url']=self.contest_destination(c,r['id'],r['community_id'],aid)
         if owner:v['entries']=c.execute('SELECT count(*) FROM contest_entries WHERE contest_id=?',(r['id'],)).fetchone()[0]
         return v
 
@@ -332,7 +355,9 @@ class MissionsPlatform(ActivityPlatform):
             return [self.contest_view(c,r,aid) for r in c.execute('SELECT * FROM contest_defs WHERE visibility=\'public\' AND archived=0 AND NOT EXISTS(SELECT 1 FROM admin_community_holds h WHERE h.community_id=contest_defs.community_id) AND start_day<=? AND end_day>=? ORDER BY created DESC,id LIMIT 100',(today,today))]
 
     def contest_enter(self,aid,tid,data):
-        cid=data.get('id');submission=clean(data.get('submission',''),0,500,'submission')
+        cid=data.get('id')
+        try:submission=clean(data.get('submission',''),1,500,'submission')
+        except Problem:raise Problem(400,'Enter a submission link or description (1–500 characters).') from None
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid)
             r=c.execute('SELECT * FROM contest_defs WHERE community_id=? AND id=?',(tid,cid)).fetchone()
@@ -359,10 +384,10 @@ class MissionsPlatform(ActivityPlatform):
                 if vis not in ('public','private'):raise Problem(400,'Invalid visibility')
                 if end<utc_day(now()):raise Problem(400,'End date cannot be in the past')
                 c.execute('UPDATE contest_defs SET title=?,description=?,prize=?,visibility=?,start_day=?,end_day=? WHERE community_id=? AND id=?',(title,desc,prize,vis,start,end,tid,cid))
-                self._save_contest_prizes(c,cid,prizes);self._save_contest_artwork(c,cid,self._contest_artwork_input(data))
+                self._save_contest_prizes(c,cid,prizes);self._save_contest_artwork(c,cid,self._contest_artwork_input(data));self._save_contest_destination(c,cid,data)
             elif action=='artwork':
                 if r['archived'] or r['end_day']<utc_day(now()):raise Problem(409,'Closed competitions cannot be edited')
-                self._save_contest_artwork(c,cid,self._contest_artwork_input(data))
+                self._save_contest_artwork(c,cid,self._contest_artwork_input(data));self._save_contest_destination(c,cid,data)
             elif action=='archive':c.execute('UPDATE contest_defs SET archived=1 WHERE id=?',(cid,))
             elif action=='winner':
                 if utc_day(now())<=r['end_day'] and not r['archived']:raise Problem(409,'Close entries first (end date or archive)')
