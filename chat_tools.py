@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS chatbot_commands(community_id TEXT NOT NULL REFERENCE
 CREATE TABLE IF NOT EXISTS chatbot_seen(community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, provider TEXT NOT NULL,event TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(community_id,provider,event));
 CREATE TABLE IF NOT EXISTS chatbot_cooldown(community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, provider TEXT NOT NULL, trigger TEXT NOT NULL, last INTEGER NOT NULL,PRIMARY KEY(community_id,provider,trigger));
 CREATE TABLE IF NOT EXISTS chatbot_jobs(id INTEGER PRIMARY KEY AUTOINCREMENT,community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,provider TEXT NOT NULL,channel TEXT NOT NULL,revision TEXT NOT NULL,message TEXT NOT NULL,created INTEGER NOT NULL,status TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS chatbot_timers(community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,id TEXT NOT NULL,name TEXT NOT NULL,message TEXT NOT NULL,interval_seconds INTEGER NOT NULL,enabled INTEGER NOT NULL,kick INTEGER NOT NULL,twitch INTEGER NOT NULL,next_kick INTEGER NOT NULL,next_twitch INTEGER NOT NULL,PRIMARY KEY(community_id,id));
+CREATE TABLE IF NOT EXISTS chatbot_live_status(community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,provider TEXT NOT NULL,channel TEXT NOT NULL,revision INTEGER NOT NULL,checked INTEGER NOT NULL,online INTEGER NOT NULL,PRIMARY KEY(community_id,provider));
 CREATE INDEX IF NOT EXISTS chatbot_pending ON chatbot_jobs(status,id);
 '''
 
@@ -47,7 +49,10 @@ def response(v):
 class ChatPlatform(EngagementPlatform):
     def __init__(self,*a,**kw):
         super().__init__(*a,**kw)
-        with self.db() as c:c.executescript(SCHEMA)
+        with self.db() as c:
+            c.executescript(SCHEMA)
+            if 'live_only' not in {r[1] for r in c.execute('PRAGMA table_info(chatbot_timers)')}:c.execute('ALTER TABLE chatbot_timers ADD COLUMN live_only INTEGER NOT NULL DEFAULT 1')
+            if 'timer_id' not in {r[1] for r in c.execute('PRAGMA table_info(chatbot_jobs)')}:c.execute("ALTER TABLE chatbot_jobs ADD COLUMN timer_id TEXT NOT NULL DEFAULT ''")
         self.chat_worker_lock=threading.Lock()
     def _chat_owner(self,c,aid,tid):
         self.require(c,aid,tid,True)
@@ -58,6 +63,7 @@ class ChatPlatform(EngagementPlatform):
         c.execute('INSERT OR IGNORE INTO chat_overlay_settings VALUES(?,?,0,?)',(tid,secrets.token_urlsafe(32),json.dumps(DEFAULT)))
         c.execute('INSERT OR IGNORE INTO chatbot_settings VALUES(?,0)',(tid,))
     def chat_tools(self,aid,tid,data=None):
+        if data is not None:self.check_creator_write(aid)
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self._chat_owner(c,aid,tid);self._chat_settings(c,tid)
             if data is not None:
@@ -71,7 +77,8 @@ class ChatPlatform(EngagementPlatform):
                 elif a=='bot':
                     if type(data.get('enabled')) is not bool:raise Problem(400,'Invalid enabled status')
                     c.execute('UPDATE chatbot_settings SET enabled=? WHERE community_id=?',(data['enabled'],tid))
-                    if not data['enabled']:c.execute("UPDATE chatbot_jobs SET status='cancelled' WHERE community_id=? AND status='pending'",(tid,))
+                    if not data['enabled']:c.execute("UPDATE chatbot_jobs SET status='cancelled',message='' WHERE community_id=? AND status='pending'",(tid,))
+                    else:c.execute('UPDATE chatbot_timers SET next_kick=?+interval_seconds,next_twitch=?+interval_seconds WHERE community_id=?',(now(),now(),tid))
                 elif a=='save_command':
                     k=trigger(data.get('trigger'));r=response(data.get('response'));perm=data.get('permission');cd=data.get('cooldown');flags=[data.get(x) for x in ('enabled','kick','twitch')];old=trigger(data.get('original',k))
                     if perm not in ('everyone','moderator','owner') or type(cd) is not int or not 5<=cd<=3600 or any(type(x) is not bool for x in flags) or not any(flags[1:]):raise Problem(400,'Invalid command options')
@@ -80,6 +87,19 @@ class ChatPlatform(EngagementPlatform):
                     if not exists and old==k and c.execute('SELECT count(*) FROM chatbot_commands WHERE community_id=?',(tid,)).fetchone()[0]>=100:raise Problem(409,'Maximum 100 commands')
                     if old!=k:c.execute('DELETE FROM chatbot_commands WHERE community_id=? AND trigger=?',(tid,old))
                     c.execute('INSERT INTO chatbot_commands VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(community_id,trigger) DO UPDATE SET response=excluded.response,enabled=excluded.enabled,permission=excluded.permission,cooldown=excluded.cooldown,kick=excluded.kick,twitch=excluded.twitch',(tid,k,r,flags[0],perm,cd,flags[1],flags[2]))
+                elif a=='save_timer':
+                    key=data.get('id') or secrets.token_hex(12);name=clean(data.get('name'),1,60,'name');message=response(data.get('message'));minutes=data.get('minutes');flags=[data.get(k) for k in ('enabled','kick','twitch')];live_only=data.get('live_only',True)
+                    if not isinstance(key,str) or not re.fullmatch(r'[0-9a-f]{24}',key) or type(minutes) is not int or not 1<=minutes<=1440 or any(type(f) is not bool for f in flags) or not any(flags[1:]) or type(live_only) is not bool:raise Problem(400,'Invalid timer settings')
+                    old=c.execute('SELECT 1 FROM chatbot_timers WHERE community_id=? AND id=?',(tid,key)).fetchone()
+                    if data.get('id') and not old:raise Problem(404,'Timer not found')
+                    if not old and c.execute('SELECT count(*) FROM chatbot_timers WHERE community_id=?',(tid,)).fetchone()[0]>=30:raise Problem(409,'Maximum 30 timers')
+                    due=now()+minutes*60
+                    c.execute('INSERT INTO chatbot_timers(community_id,id,name,message,interval_seconds,enabled,kick,twitch,next_kick,next_twitch,live_only) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(community_id,id) DO UPDATE SET name=excluded.name,message=excluded.message,interval_seconds=excluded.interval_seconds,enabled=excluded.enabled,kick=excluded.kick,twitch=excluded.twitch,next_kick=excluded.next_kick,next_twitch=excluded.next_twitch,live_only=excluded.live_only',(tid,key,name,message,minutes*60,*flags,due,due,live_only))
+                    c.execute("UPDATE chatbot_jobs SET status='cancelled',message='' WHERE community_id=? AND timer_id=? AND status='pending'",(tid,key))
+                elif a=='delete_timer':
+                    key=data.get('id')
+                    if not isinstance(key,str) or not re.fullmatch(r'[0-9a-f]{24}',key):raise Problem(400,'Invalid timer ID')
+                    c.execute('DELETE FROM chatbot_timers WHERE community_id=? AND id=?',(tid,key));c.execute("UPDATE chatbot_jobs SET status='cancelled',message='' WHERE community_id=? AND timer_id=? AND status='pending'",(tid,key))
                 elif a=='delete_command':c.execute('DELETE FROM chatbot_commands WHERE community_id=? AND trigger=?',(tid,trigger(data.get('trigger'))))
                 elif a=='disconnect':
                     p=data.get('provider')
@@ -99,7 +119,7 @@ class ChatPlatform(EngagementPlatform):
             for p in PLATFORMS:
                 s=self._chat_source(c,tid,p);i=c.execute('SELECT uid,label,mode,status,channel FROM chatbot_identity WHERE community_id=? AND provider=?',(tid,p)).fetchone()
                 sources.append(dict(provider=p,channel=s['label'] if s else '',connected=bool(s),receiving=bool(s and s['enabled']),status=s['status'] if s and s['status'] else 'Activate chat in Connections',identity=dict(i) if i and s and i['channel']==s['external_id'] else None))
-            return dict(overlay=dict(enabled=bool(overlay['enabled']),token=overlay['token'],config=json.loads(overlay['config'])),bot_enabled=bool(bot),sources=sources,commands=[dict(x) for x in c.execute('SELECT trigger,response,enabled,permission,cooldown,kick,twitch FROM chatbot_commands WHERE community_id=? ORDER BY trigger',(tid,))],history=[dict(x) for x in c.execute('SELECT provider,status,detail,created FROM chatbot_jobs WHERE community_id=? ORDER BY id DESC LIMIT 15',(tid,))])
+            return dict(overlay=dict(enabled=bool(overlay['enabled']),token=overlay['token'],config=json.loads(overlay['config'])),bot_enabled=bool(bot),sources=sources,timers=[dict(x) for x in c.execute('SELECT id,name,message,interval_seconds/60 AS minutes,enabled,kick,twitch,next_kick,next_twitch,live_only FROM chatbot_timers WHERE community_id=? ORDER BY name,id',(tid,))],commands=[dict(x) for x in c.execute('SELECT trigger,response,enabled,permission,cooldown,kick,twitch FROM chatbot_commands WHERE community_id=? ORDER BY trigger',(tid,))],history=[dict(x) for x in c.execute('SELECT provider,status,detail,created FROM chatbot_jobs WHERE community_id=? ORDER BY id DESC LIMIT 15',(tid,))])
     def chat_oauth_start(self,aid,tid,session,p,mode,origin):
         if p not in PLATFORMS or mode not in ('self','custom') or not self.configured(p):raise Problem(400,'Provider or account mode unavailable')
         state='b_'+secrets.token_urlsafe(32);verifier=secrets.token_urlsafe(48);challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
@@ -188,11 +208,28 @@ class ChatPlatform(EngagementPlatform):
             with self.db() as c:
                 if not c.execute('UPDATE chatbot_identity SET secret=? WHERE community_id=? AND provider=? AND revision=? AND secret=?',(self.seal(tid,'chatbot-'+p,merged),tid,p,i['revision'],i['secret'])).rowcount:raise Problem(409,'Sending account changed')
             send(merged['access_token'])
+    def _schedule_chat_timers(self,c,t):
+        rows=c.execute("SELECT a.* FROM chatbot_timers a JOIN chatbot_settings b USING(community_id) WHERE a.enabled=1 AND b.enabled=1 AND ((a.kick=1 AND a.next_kick<=?) OR (a.twitch=1 AND a.next_twitch<=?)) AND NOT EXISTS(SELECT 1 FROM admin_community_holds h WHERE h.community_id=a.community_id) AND NOT EXISTS(SELECT 1 FROM memberships m JOIN admin_account_blocks b ON b.account_id=m.account_id WHERE m.community_id=a.community_id AND m.role='owner') ORDER BY min(a.next_kick,a.next_twitch) LIMIT 100",(t,t)).fetchall()
+        for r in rows:
+            tid=r['community_id']
+            for p in PLATFORMS:
+                col='next_'+p
+                if not r[p] or r[col]>t:continue
+                identity=c.execute('SELECT * FROM chatbot_identity WHERE community_id=? AND provider=?',(tid,p)).fetchone();src=self._chat_source(c,tid,p)
+                due=t+r['interval_seconds']
+                if identity and src and identity['channel']==src['external_id']:
+                    if r['live_only'] and not c.execute('SELECT 1 FROM chatbot_live_status l JOIN studio_connections s ON s.community_id=l.community_id AND s.provider=l.provider AND s.external_id=l.channel AND s.updated=l.revision WHERE l.community_id=? AND l.provider=? AND l.online=1 AND l.checked>=?',(tid,p,t-100)).fetchone():
+                        c.execute('UPDATE chatbot_timers SET '+col+'=? WHERE community_id=? AND id=?',(t+30,tid,r['id']));continue
+                    msg=r['message'].replace('{channel}',src['label']).replace('{platform}',p.title()).replace('\r',' ').replace('\n',' ')[:400]
+                    if msg and not msg.startswith(('!','/')) and self._queue_chat(c,tid,p,identity,msg,t):
+                        c.execute('UPDATE chatbot_jobs SET timer_id=? WHERE id=last_insert_rowid()',(r['id'],))
+                    else:due=t+10
+                c.execute('UPDATE chatbot_timers SET '+col+'=? WHERE community_id=? AND id=?',(due,tid,r['id']))
     def chatbot_tick(self):
         with self.chat_worker_lock:
             t=now()
             with self.db() as c:
-                c.execute('BEGIN IMMEDIATE');c.execute('DELETE FROM chat_feed WHERE created<?',(t-300,));c.execute('DELETE FROM chatbot_seen WHERE created<?',(t-900,));c.execute('DELETE FROM chatbot_jobs WHERE created<?',(t-3600,));c.execute("UPDATE chatbot_jobs SET status='expired',message='' WHERE status='pending' AND created<?",(t-30,));c.execute("UPDATE chatbot_jobs SET status='unknown',message='' WHERE status='sending' AND created<?",(t-60,));j=c.execute("SELECT * FROM chatbot_jobs WHERE status='pending' ORDER BY id LIMIT 1").fetchone()
+                c.execute('BEGIN IMMEDIATE');c.execute('DELETE FROM chat_feed WHERE created<?',(t-300,));c.execute('DELETE FROM chatbot_seen WHERE created<?',(t-900,));c.execute('DELETE FROM chatbot_jobs WHERE created<?',(t-3600,));c.execute("UPDATE chatbot_jobs SET status='expired',message='' WHERE status='pending' AND created<?",(t-30,));c.execute("UPDATE chatbot_jobs SET status='unknown',message='' WHERE status='sending' AND created<?",(t-60,));self._schedule_chat_timers(c,t);j=c.execute("SELECT * FROM chatbot_jobs WHERE status='pending' ORDER BY id LIMIT 1").fetchone()
                 if not j:return
                 i=c.execute('SELECT * FROM chatbot_identity WHERE community_id=? AND provider=? AND revision=? AND channel=?',(j['community_id'],j['provider'],j['revision'],j['channel'])).fetchone();s=self._chat_source(c,j['community_id'],j['provider']);b=c.execute('SELECT enabled FROM chatbot_settings WHERE community_id=?',(j['community_id'],)).fetchone();owner=c.execute("SELECT account_id FROM memberships WHERE community_id=? AND role='owner'",(j['community_id'],)).fetchone();held=c.execute('SELECT 1 FROM admin_community_holds WHERE community_id=?',(j['community_id'],)).fetchone();blocked=owner and c.execute('SELECT 1 FROM admin_account_blocks WHERE account_id=?',(owner[0],)).fetchone()
                 if not i or not s or s['external_id']!=j['channel'] or not b or not b[0] or not owner or held or blocked:c.execute("UPDATE chatbot_jobs SET status='cancelled' WHERE id=?",(j['id'],));return

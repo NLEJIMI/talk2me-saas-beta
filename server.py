@@ -19,6 +19,7 @@ from billing import BillingPlatform
 from trust import TrustPlatform, VERSION
 from engagement import EngagementPlatform
 from chat_tools import ChatPlatform
+from stream_widgets import StreamPlatform
 
 HERE=Path(__file__).parent
 CALLBACK_HTML=b'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TALK2ME - Authorization</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/athletic.css?v=2135"><script defer src="/oauth/continue.js"></script></head><body><header><a class="wordmark" href="/"><img src="/brand-talk2me.png" alt="TALK2ME" width="172" height="58"></a></header><main><section class="panel"><h2>Complete your connection</h2><p id="status" role="status" aria-live="polite">Continue in the same browser where you started the connection.</p><div class="actions"><button id="continue">Continue authorization</button><a class="button outline" href="/">Back to TALK2ME</a></div></section></main></body></html>'''
@@ -172,6 +173,14 @@ class Handler(BaseHTTPRequestHandler):
                 try:data=json.loads(self.rfile.read(n))
                 except Exception:raise Problem(400,'Invalid JSON')
                 if not isinstance(data,dict):raise Problem(400,'Invalid JSON object')
+            if not post and isinstance(db,StreamPlatform):
+                if path in ('/stream-studio','/stream-studio.js','/stream-overlay.js','/stream-widgets.css'):
+                    name='stream-studio.html' if path=='/stream-studio' else path[1:];ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
+                    return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
+                if path.startswith('/public/stream-widget/'):
+                    self.server.rate(('stream-widget',self.client_address[0]),600);return self.output(200,db.stream_widget_overlay(path.split('/')[-1]))
+                if path.startswith('/stream-overlay/'):
+                    db.stream_widget_overlay(path.split('/')[-1]);return self.output(200,(HERE/'stream-overlay.html').read_bytes(),'text/html; charset=utf-8')
             if not post and isinstance(db,ChatPlatform):
                 if path in ('/chat-studio','/chat-studio.js','/chat-studio.css','/chat-overlay.js','/chat-overlay.css'):
                     name='chat-studio.html' if path=='/chat-studio' else path[1:];ctype='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
@@ -235,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
                 name='trust.html' if path=='/trust' else path[1:];ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
             if not post and path=='/api/trust/contact' and isinstance(db,TrustPlatform):return self.output(200,db.trust_contact)
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.15.7-platform-hud-polish' if isinstance(db,ChatPlatform) else '2.15.3-watchtime-engine' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.15.8-stream-widgets' if isinstance(db,StreamPlatform) else '2.15.7-platform-hud-polish' if isinstance(db,ChatPlatform) else '2.15.3-watchtime-engine' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
@@ -334,6 +343,9 @@ class Handler(BaseHTTPRequestHandler):
             parts=path.strip('/').split('/')
             if len(parts)>=4 and parts[:2]==['api','communities'] and isinstance(db,StudioPlatform):
                 tid=parts[2];action='/'.join(parts[3:]);query=parse_qs(urlsplit(self.path).query)
+                if isinstance(db,StreamPlatform) and action.startswith('stream-widget/'):
+                    if post:self.server.rate(('stream-widget-write',aid),45)
+                    return self.output(200,db.stream_widget(aid,tid,action.split('/')[-1],data if post else None))
                 if isinstance(db,ChatPlatform):
                     if action=='chat-tools':
                         if post:self.server.rate(('chat-tools',aid),40)
@@ -443,7 +455,7 @@ def main():
         if not root.is_dir() or not mounted:raise SystemExit('Attach separate persistent Railway Volume at /beta-data')
     path=root/'talk2me-beta.sqlite3';snapshot=pre_upgrade_backup(path)
     if snapshot:print('Pre-upgrade database snapshot saved',flush=True)
-    db=ChatPlatform(path);db.start_chatbot_worker();db.start_engagement_worker();db.start_billing_worker();db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
+    db=StreamPlatform(path);db.start_stream_widget_worker();db.start_chatbot_worker();db.start_engagement_worker();db.start_billing_worker();db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
     print(f'TALK2ME 2.15.4 listening on port {port}',flush=True)
     app=App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local);app.start_monitor();app.serve_forever()
 if __name__=='__main__':main()
