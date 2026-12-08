@@ -722,3 +722,126 @@ body.member-mode .mission-action-card.is-failed .mission-card-icon,body .mission
 body.member-mode .mission-action-card.is-answered .mission-action-symbol,body.member-mode .mission-action-card.is-answered .mission-action-cta,body .mission-game-result.is-answered{background:#243545;color:#bbcad8;border-color:#3a5064}body.member-mode .mission-action-card.is-answered .mission-xp-value{color:#bbcad8}
 body.member-mode .member-home-header .member-heading{position:absolute;right:0;top:8px;z-index:2;min-height:0}body.member-mode #home-brand-slot .community-info{padding-right:105px!important}body.member-mode #home-brand-slot .community-hero:not(:has(#banner:not([hidden]))){min-height:64px!important}body.member-mode .member-home-header{margin-bottom:13px!important}
 @media(max-width:700px){body.member-mode #home-brand-slot .community-info{padding-right:86px!important}body.member-mode .member-home-header .member-heading{top:6px}body.member-mode .member-home-header .member-refresh{font-size:11px!important;min-height:32px;padding:5px 8px!important}body.member-mode .member-home-header{margin-bottom:10px!important}}
+
+/* 2.15.2 — Floating XP HUD. Action-first, separate left rail, no monthly progress ring. */
+body.member-mode [data-member-page=home] .dashboard-grid{display:grid;grid-template-columns:154px minmax(0,1fr);column-gap:20px;row-gap:20px;align-items:start;min-width:0;position:relative}
+body.member-mode [data-member-page=home] #dashboard-main{grid-column:2;grid-row:1;gap:20px;min-width:0}
+body.member-mode [data-member-page=home] #dashboard-rail{grid-column:2;grid-row:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;min-width:0}
+body.member-mode [data-member-page=home] #member-xp-hud{grid-column:1;grid-row:1;position:sticky;top:82px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:18px;width:100%;min-width:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;z-index:5;isolation:isolate}
+body.member-mode #member-xp-hud .hud-platforms{order:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;width:100%}
+body.member-mode #member-xp-hud .hud-platform{display:flex;align-items:center;gap:9px;min-width:0;position:relative}
+body.member-mode #member-xp-hud .hud-ring{display:grid;place-items:center;position:relative;flex:0 0 56px;width:56px;height:56px;padding:4px;box-sizing:border-box;border:1px solid #3d5264;background:conic-gradient(var(--hud-color) var(--hud-fill,0%),#314656 0);box-shadow:0 2px 4px #080d1333,inset 0 1px 1px #ffffff18}
+body.member-mode #member-xp-hud .hud-ring::before{content:'';position:absolute;inset:4px;border-radius:50%;background:#142333;border:1px solid #22384a}
+body.member-mode #member-xp-hud .hud-ring .brand-logo{position:relative;display:grid;place-items:center;width:34px;height:34px;padding:6px;border:0;background:transparent;box-shadow:none;border-radius:0;flex:none}
+body.member-mode #member-xp-hud .hud-ring .brand-logo svg{width:100%;height:100%;filter:none!important}
+body.member-mode #member-xp-hud .hud-platform-copy{display:grid;gap:3px;line-height:1.15;min-width:0}
+body.member-mode #member-xp-hud .hud-platform-copy b{font-size:13px;font-weight:850;color:#edf4fa}
+body.member-mode #member-xp-hud .hud-platform-copy small{font-size:10px;font-weight:750;color:#a6bacb;white-space:nowrap}
+body.member-mode #member-xp-hud .hud-disabled .hud-ring{opacity:.55}
+body.member-mode #member-xp-hud .hud-month{order:1;display:grid;place-items:center;flex:none;box-sizing:border-box;width:128px;height:128px;padding:6px!important;background:#192b3d!important;border:1px solid #35516b!important;border-radius:50%!important;box-shadow:0 2px 4px #080d1329!important;color:#f5f8fa!important;transform:none}
+body.member-mode #member-xp-hud .hud-month-core{background:transparent;gap:4px;display:grid;place-content:center;justify-items:center;overflow:visible}
+body.member-mode #member-xp-hud .hud-month-core strong{font-size:32px;line-height:1.05;letter-spacing:-.04em;font-weight:950;white-space:nowrap;overflow-wrap:normal;font-variant-numeric:tabular-nums}
+body.member-mode #member-xp-hud .hud-month-core strong[data-digits='7'],body.member-mode #member-xp-hud .hud-month-core strong[data-digits='8']{font-size:22px}
+body.member-mode #member-xp-hud .hud-month-core strong[data-digits='9'],body.member-mode #member-xp-hud .hud-month-core strong[data-digits='10']{font-size:17px}
+body.member-mode #member-xp-hud .hud-month-core small{font-size:11px;color:#a9bdcf;font-weight:800;white-space:nowrap}
+body.member-mode #member-xp-hud .hud-stat-link{order:2;display:block;background:transparent!important;box-shadow:none!important;border:0!important;color:#aac0d4!important;font-weight:800;min-height:36px;padding:6px!important}
+body.member-mode #member-xp-hud .hud-stat-link:hover,body.member-mode #member-xp-hud .hud-month:hover{filter:brightness(1.12)}
+body.member-mode:has(dialog[open]) #member-xp-hud{visibility:hidden!important;pointer-events:none}
+body.member-mode [data-member-page=home] .home-mission-strip{gap:12px}
+body.member-mode [data-member-page=home] #home-mission-preview.action-missions{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px}
+body.member-mode [data-member-page=home] .mission-completed-heading{grid-column:1/-1}
+body.member-mode [data-member-page=home] .mission-action-card{min-height:108px;grid-template-columns:50px minmax(0,1fr) auto;gap:14px;padding:12px!important;background:#172837!important;border:1px solid #30475a!important;border-left:3px solid var(--mission-edge,#527b98)!important;border-radius:13px!important;box-shadow:inset 0 1px 0 #ffffff04!important}
+body.member-mode [data-member-page=home] .mission-action-card.mission-type-emoji{--mission-edge:#aa9365}
+body.member-mode [data-member-page=home] .mission-action-card.mission-type-quiz{--mission-edge:#9296c7}
+body.member-mode [data-member-page=home] .mission-action-card.mission-type-poll{--mission-edge:#6c9e9d}
+body.member-mode [data-member-page=home] .mission-action-card.mission-type-hotkey{--mission-edge:#8f82b4}
+body.member-mode [data-member-page=home] .mission-action-card.is-completed{min-height:65px;grid-template-columns:36px minmax(0,1fr) auto;border-left-color:#4b856c!important}
+body.member-mode [data-member-page=home] .mission-action-card.is-failed{border-left-color:#9c6570!important}
+body.member-mode [data-member-page=home] .mission-action-card:not(.is-completed) .mission-action-symbol{width:50px;height:50px;border-radius:12px;box-shadow:inset 0 1px 0 #ffffff0a}
+body.member-mode [data-member-page=home] .mission-action-end{border-left:1px solid #30475a;padding-left:10px;gap:8px;min-width:0}
+body.member-mode [data-member-page=home] .mission-action-cta{background:#1b5b8c;border-color:#3376a6;padding:6px 9px;box-shadow:none}
+body.member-mode [data-member-page=home] .is-completed .mission-action-cta{background:#203d34;border:0;padding:4px 7px}
+body.member-mode [data-member-page=home] .is-failed .mission-action-cta{background:#392c37}
+body.member-mode [data-member-page=home] #home-contest-preview{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+body.member-mode [data-member-page=home] .home-contest-tile{min-height:180px;padding:20px!important;align-items:center;background:linear-gradient(110deg,#142635,#192e41)!important;border-radius:14px!important}
+body.member-mode [data-member-page=home] .home-contest-tile:has(.contest-card-cover)::after{background:linear-gradient(90deg,#142635f5 0%,#142635e8 47%,#14263538 100%)}
+body.member-mode [data-member-page=home] .home-contest-copy{justify-items:start;gap:7px;min-width:0}
+body.member-mode [data-member-page=home] .home-contest-copy strong{font-size:clamp(18px,2.1vw,30px);font-weight:950;line-height:1.16}
+body.member-mode .home-contest-kicker{font-size:10px;font-weight:850;text-transform:uppercase;letter-spacing:.07em;color:#aac5db}
+body.member-mode .home-contest-cta{display:inline-flex;font-size:11px;font-weight:800;background:#1a5077;border:1px solid #3b749b;border-radius:8px;color:#e5f1fc;padding:7px 10px;margin-top:3px}
+@media (min-width:761px) and (max-width:1050px){body.member-mode [data-member-page=home] .dashboard-grid{grid-template-columns:130px minmax(0,1fr);gap:16px}body.member-mode [data-member-page=home] #home-mission-preview.action-missions{grid-template-columns:minmax(0,1fr)!important}body.member-mode #member-xp-hud .hud-platform-copy b{font-size:11px}body.member-mode #member-xp-hud .hud-platform-copy small{font-size:9px}body.member-mode #member-xp-hud .hud-ring{width:49px;height:49px;flex-basis:49px}}
+@media(max-width:760px){
+ body.member-mode [data-member-page=home] .dashboard-grid{grid-template-columns:64px minmax(0,1fr);gap:8px;align-items:start}
+ body.member-mode [data-member-page=home] #dashboard-main{grid-column:2;gap:16px}
+ body.member-mode [data-member-page=home] #dashboard-rail{grid-column:2;grid-template-columns:minmax(0,1fr)}
+ body.member-mode [data-member-page=home] #member-xp-hud{position:fixed;inset:auto auto calc(73px + env(safe-area-inset-bottom,0px)) max(6px,env(safe-area-inset-left,0px));width:72px;max-height:calc(100dvh - 146px - env(safe-area-inset-bottom,0px));overflow:auto;scrollbar-width:none;gap:15px;z-index:12;padding:0!important;align-items:center;justify-content:flex-end;box-shadow:none}
+ body.member-mode #member-xp-hud::-webkit-scrollbar{display:none}
+ body.member-mode #member-xp-hud .hud-platforms{gap:1px;justify-items:center;width:100%}
+ body.member-mode #member-xp-hud .hud-platform{display:grid;place-items:center;width:56px;height:56px;gap:0;flex:none}
+ body.member-mode #member-xp-hud .hud-ring{width:56px;height:56px;padding:4px;display:flex;align-items:flex-start;justify-content:center;box-shadow:none}
+ body.member-mode #member-xp-hud .hud-ring .brand-logo{width:26px;height:26px;padding:4px;margin-top:0}
+ body.member-mode #member-xp-hud .hud-platform-copy{position:absolute;bottom:7px;left:2px;right:2px;display:grid;justify-items:center;gap:1px;pointer-events:none;text-align:center;line-height:1.05}
+ body.member-mode #member-xp-hud .hud-platform-copy b{font-size:9px;white-space:nowrap}
+ body.member-mode #member-xp-hud .hud-platform-copy small{font-size:7px;letter-spacing:-.2px}
+ body.member-mode #member-xp-hud .hud-month{width:72px;height:72px;padding:4px!important}
+ body.member-mode #member-xp-hud .hud-month-core{gap:2px}
+ body.member-mode #member-xp-hud .hud-month-core strong{font-size:20px}
+ body.member-mode #member-xp-hud .hud-month-core strong[data-digits='5'],body.member-mode #member-xp-hud .hud-month-core strong[data-digits='6']{font-size:14px}
+ body.member-mode #member-xp-hud .hud-month-core strong[data-digits='7'],body.member-mode #member-xp-hud .hud-month-core strong[data-digits='8']{font-size:11px}
+ body.member-mode #member-xp-hud .hud-month-core strong[data-digits='9'],body.member-mode #member-xp-hud .hud-month-core strong[data-digits='10']{font-size:9px}
+ body.member-mode #member-xp-hud .hud-month-core small{font-size:8px}
+ body.member-mode #member-xp-hud .hud-stat-link{display:none}
+ body.member-mode:has([data-member-page=home]:not([hidden])) #member-view{padding-bottom:18px!important}
+ body.member-mode [data-member-page=home] #home-mission-preview.action-missions{grid-template-columns:minmax(0,1fr)!important;gap:9px}
+ body.member-mode [data-member-page=home] .home-mission-strip h3{font-size:18px!important}
+ body.member-mode [data-member-page=home] .home-mission-strip>button{font-size:11px;min-height:32px;padding:6px 9px!important}
+ body.member-mode [data-member-page=home] .mission-action-card{min-height:94px;grid-template-columns:36px minmax(0,1fr) auto;gap:9px;padding:8px!important;border-radius:12px!important}
+ body.member-mode [data-member-page=home] .mission-action-card:not(.is-completed) .mission-action-symbol{width:36px;height:36px;border-radius:9px}
+ body.member-mode [data-member-page=home] .mission-action-symbol svg{width:22px;height:22px}
+ body.member-mode [data-member-page=home] .mission-action-copy{gap:3px}
+ body.member-mode [data-member-page=home] .mission-action-copy strong{font-size:13px}
+ body.member-mode [data-member-page=home] .mission-action-copy small{font-size:10px}
+ body.member-mode [data-member-page=home] .mission-action-copy .mission-action-timing{font-size:9px}
+ body.member-mode [data-member-page=home] .mission-action-end{padding-left:6px;gap:6px}
+ body.member-mode [data-member-page=home] .mission-xp-value{gap:2px}
+ body.member-mode [data-member-page=home] .mission-xp-value strong{font-size:20px}
+ body.member-mode [data-member-page=home] .mission-xp-value small{font-size:8px}
+ body.member-mode [data-member-page=home] .mission-action-cta{font-size:9px;min-width:0;padding:5px 6px;white-space:nowrap}
+ body.member-mode [data-member-page=home] .mission-summary-stats{gap:4px 7px;font-size:10px}
+ body.member-mode [data-member-page=home] .mission-summary-stats b{margin-left:0}
+ body.member-mode [data-member-page=home] .home-contest-tile{min-height:144px;padding:13px!important}
+ body.member-mode [data-member-page=home] .home-contest-copy strong{font-size:19px}
+ body.member-mode [data-member-page=home] #core-banner{min-width:0}
+}
+@media(max-width:350px){body.member-mode [data-member-page=home] .dashboard-grid{grid-template-columns:58px minmax(0,1fr);gap:5px}body.member-mode [data-member-page=home] #member-xp-hud{width:63px;left:max(3px,env(safe-area-inset-left,0px));gap:10px}body.member-mode #member-xp-hud .hud-month{width:63px;height:63px}body.member-mode [data-member-page=home] .mission-action-card{grid-template-columns:29px minmax(0,1fr) auto;gap:5px;padding:6px!important}body.member-mode [data-member-page=home] .mission-action-card:not(.is-completed) .mission-action-symbol{width:29px;height:29px}body.member-mode [data-member-page=home] .mission-action-copy strong{font-size:12px}body.member-mode [data-member-page=home] .mission-action-end{padding-left:4px}body.member-mode [data-member-page=home] .mission-xp-value strong{font-size:17px}body.member-mode [data-member-page=home] .mission-action-cta{padding:4px;font-size:8px}body.member-mode [data-member-page=home] .mission-action-card.is-completed{grid-template-columns:29px minmax(0,1fr) auto;gap:5px}body.member-mode [data-member-page=home] .is-completed .mission-action-symbol{width:29px;height:29px}}
+@media(max-width:760px) and (max-height:560px){body.member-mode [data-member-page=home] #member-xp-hud{gap:5px}body.member-mode #member-xp-hud .hud-platform{width:47px;height:47px}body.member-mode #member-xp-hud .hud-ring{width:47px;height:47px}body.member-mode #member-xp-hud .hud-ring .brand-logo{width:23px;height:23px;padding:3px}body.member-mode #member-xp-hud .hud-platform-copy{bottom:5px}body.member-mode #member-xp-hud .hud-platform-copy b{font-size:8px}body.member-mode #member-xp-hud .hud-platform-copy small{font-size:6px}body.member-mode #member-xp-hud .hud-month{width:60px;height:60px}}
+/* Top navigation is shared by all Member pages; Creator Studio retains its sidebar. */
+body.member-mode .workspace-layout{display:block!important;grid-template-columns:minmax(0,1fr)!important;gap:0!important}
+body.member-mode .workspace-layout>aside{display:none!important}
+body.member-mode .workspace-layout>.content{min-width:0;width:100%;margin:0 auto}
+body #member-nav[hidden]{display:none!important}
+@media(min-width:761px){
+ body.member-mode>header #member-nav:not([hidden]){display:flex!important;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);flex-direction:row;align-items:center;justify-content:center;gap:3px;white-space:nowrap;margin:0!important;padding:0!important;border:0!important;width:max-content;background:transparent!important;box-shadow:none!important;z-index:4}
+ body.member-mode>header #member-nav button{width:auto;min-width:0;min-height:40px;padding:8px 10px!important;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:10px;font-size:13px;font-weight:750;color:#b8c5d3}
+ body.member-mode>header #member-nav button.active{background:#20384b!important;box-shadow:none!important;color:#e5f3fd}
+ body.member-mode>header #member-nav button svg{width:18px;height:18px;filter:none!important}
+ body.member-mode>header #member-nav-context,body.member-mode>header #member-nav .member-nav-context{display:none!important}
+}
+@media(min-width:761px) and (max-width:1180px){body.member-mode>header #member-nav:not([hidden]){position:static;transform:none;flex:1;justify-content:center}body.member-mode>header #member-nav button{padding:7px 8px!important;font-size:11px;gap:4px}body.member-mode>header #member-nav button svg{width:16px;height:16px}}
+@media(min-width:761px) and (max-width:950px){body.member-mode>header #member-nav button span{display:none}body.member-mode>header #member-nav button{min-width:38px}body.member-mode>header #member-nav button svg{width:19px;height:19px}}
+@media(max-width:760px){
+ body.member-mode>header #member-nav:not([hidden]){position:fixed;inset:auto 0 0;display:flex!important;flex-direction:row;justify-content:space-between;align-items:stretch;width:100%;margin:0!important;transform:none;gap:4px;z-index:15;box-sizing:border-box}
+ body.member-mode>header #member-nav button{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+ body.member-mode #member-xp-hud .hud-platform-copy{justify-content:center!important;align-content:center!important;width:auto!important}
+ body.member-mode #member-xp-hud .hud-platform-copy b,body.member-mode #member-xp-hud .hud-platform-copy small{display:block;text-align:center;width:100%;max-width:100%;overflow:hidden;text-overflow:clip}
+}
+body.member-mode [data-member-page=home] #dashboard-rail .member-card{min-width:0}
+body.member-mode [data-member-page=home] #dashboard-rail .member-card-head{flex-wrap:wrap;gap:6px;min-width:0}
+body.member-mode [data-member-page=home] #dashboard-rail .member-tag{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@media(min-width:1181px){body.member-mode>header #member-nav:not([hidden]){left:46%}}
+/* Fine alignment from the approved V2.15.2 desktop/mobile previews. */
+body.member-mode [data-member-page=home] .mission-action-card:not(.is-completed) .mission-action-cta::after{content:' ›';font-weight:900}
+body.member-mode #member-xp-hud .hud-ring::before{inset:3px}
+body.member-mode #member-xp-hud .hud-month-core small{max-width:none!important;overflow:visible!important;text-overflow:clip!important}
+@media(min-width:761px){body.member-mode [data-member-page=home] #member-xp-hud{gap:24px;padding-top:5px}}
+@media(max-width:350px){body.member-mode [data-member-page=home] .mission-emoji-symbol{font-size:14px;letter-spacing:-4px;padding-right:4px}body.member-mode #member-xp-hud .hud-month-core small{font-size:7px;letter-spacing:0}body.member-mode #member-xp-hud .hud-month-core{width:auto;max-width:100%}body.member-mode [data-member-page=home] .mission-action-cta::after{display:none}}
