@@ -354,6 +354,17 @@ class MissionsPlatform(ActivityPlatform):
         with self.db() as c:
             return [self.contest_view(c,r,aid) for r in c.execute('SELECT * FROM contest_defs WHERE visibility=\'public\' AND archived=0 AND NOT EXISTS(SELECT 1 FROM admin_community_holds h WHERE h.community_id=contest_defs.community_id) AND start_day<=? AND end_day>=? ORDER BY created DESC,id LIMIT 100',(today,today))]
 
+    def member_feed_competitions(self,aid):
+        """Active public competitions and active contests in the caller's memberships."""
+        today=utc_day(now())
+        with self.db() as c:
+            if c.execute('SELECT 1 FROM admin_account_blocks WHERE account_id=?',(aid,)).fetchone():raise Problem(403,'Account access suspended')
+            rows=c.execute("""SELECT d.* FROM contest_defs d WHERE d.archived=0 AND d.start_day<=? AND d.end_day>=?
+              AND NOT EXISTS(SELECT 1 FROM admin_community_holds h WHERE h.community_id=d.community_id)
+              AND (d.visibility='public' OR EXISTS(SELECT 1 FROM memberships m WHERE m.community_id=d.community_id AND m.account_id=?))
+              ORDER BY d.end_day,d.created DESC,d.id LIMIT 300""",(today,today,aid)).fetchall()
+            return [self.contest_view(c,r,aid) for r in rows]
+
     def contest_enter(self,aid,tid,data):
         cid=data.get('id')
         try:submission=clean(data.get('submission',''),1,500,'submission')

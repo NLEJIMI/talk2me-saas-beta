@@ -1,6 +1,6 @@
 """V2.10: opt-in discovery, public contest permalinks, live cache and referral analytics."""
 import re, threading, time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from platform_db import Problem, now
 from activity import utc_day
 from live_tools import LivePlatform
@@ -9,6 +9,7 @@ CATEGORIES=('gaming','esports','just-chatting','creative','music','sports','tech
 SCHEMA='''
 CREATE TABLE IF NOT EXISTS discovery_category(community_id TEXT PRIMARY KEY REFERENCES communities(id) ON DELETE CASCADE, category TEXT NOT NULL DEFAULT 'other');
 CREATE TABLE IF NOT EXISTS discovery_stream(community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, provider TEXT NOT NULL, external_id TEXT NOT NULL, checked INTEGER NOT NULL, online INTEGER NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, PRIMARY KEY(community_id,provider));
+CREATE TABLE IF NOT EXISTS discovery_stream_meta(community_id TEXT NOT NULL, provider TEXT NOT NULL, checked INTEGER NOT NULL, thumbnail TEXT NOT NULL DEFAULT '', creator TEXT NOT NULL DEFAULT '', viewer_count INTEGER, PRIMARY KEY(community_id,provider), FOREIGN KEY(community_id,provider) REFERENCES discovery_stream(community_id,provider) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS growth_referral_reward ON growth_referrals(community_id,inviter_id,rewarded);
 CREATE INDEX IF NOT EXISTS xp_daily_referral ON xp_daily(community_id,account_id,provider,day);
 '''
@@ -36,6 +37,20 @@ class GrowthCompletionPlatform(LivePlatform):
             r=c.execute('SELECT public,referrals FROM growth_settings WHERE community_id=?',(tid,)).fetchone()
             cat=c.execute('SELECT category FROM discovery_category WHERE community_id=?',(tid,)).fetchone()
             return dict(public=bool(r and r['public']),referrals=bool(r and r['referrals']),category=cat[0] if cat else 'other')
+    def hub(self,aid):
+        rows=super().hub(aid)
+        # Private communities are never added to public discovery. Only reuse fresh, already verified Watchtime status for their members.
+        t=now()
+        with self.db() as c:
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='engagement_live'").fetchone():
+                live={r[0] for r in c.execute("""SELECT DISTINCT l.community_id FROM engagement_live l
+                    JOIN memberships m ON m.community_id=l.community_id AND m.account_id=?
+                    JOIN studio_connections s ON s.community_id=l.community_id AND s.provider=l.provider AND s.external_id=l.external_id AND s.updated=l.connection_updated
+                    JOIN engagement_settings e ON e.community_id=l.community_id AND e.kind='watchtime' AND e.enabled=1
+                    WHERE l.online=1 AND l.checked BETWEEN ? AND ? AND NOT EXISTS(SELECT 1 FROM admin_community_holds h WHERE h.community_id=l.community_id)""",(aid,t-150,t+60))}
+                for r in rows:r['is_live']=r['id'] in live
+        return rows
+
     def discover(self,aid):
         t=now()
         with self.db() as c:
@@ -46,8 +61,8 @@ class GrowthCompletionPlatform(LivePlatform):
               (SELECT count(DISTINCT d.account_id) FROM xp_daily d WHERE d.community_id=t.id AND d.day>=date(?,'unixepoch','-6 days') AND d.messages>0) active_members
               FROM growth_settings g JOIN communities t ON t.id=g.community_id JOIN community_settings s ON s.community_id=t.id LEFT JOIN discovery_category cat ON cat.community_id=t.id WHERE g.public=1 ORDER BY t.name LIMIT 1000''',(aid,t)).fetchall()
             live={}
-            for r in c.execute('''SELECT l.community_id,l.provider,l.title,l.url,l.checked FROM discovery_stream l JOIN studio_connections s ON s.community_id=l.community_id AND s.provider=l.provider AND s.external_id=l.external_id JOIN growth_settings g ON g.community_id=l.community_id AND g.public=1 WHERE l.online=1 AND l.checked>=? AND l.checked>=s.updated''',(t-180,)):
-                live.setdefault(r['community_id'],[]).append(dict(provider=r['provider'],title=r['title'],url=r['url'],checked=r['checked']))
+            for r in c.execute('''SELECT l.community_id,l.provider,l.title,l.url,l.checked,meta.thumbnail,meta.creator,meta.viewer_count FROM discovery_stream l LEFT JOIN discovery_stream_meta meta ON meta.community_id=l.community_id AND meta.provider=l.provider AND meta.checked=l.checked JOIN studio_connections s ON s.community_id=l.community_id AND s.provider=l.provider AND s.external_id=l.external_id JOIN growth_settings g ON g.community_id=l.community_id AND g.public=1 WHERE l.online=1 AND l.checked>=? AND l.checked>=s.updated''',(t-180,)):
+                live.setdefault(r['community_id'],[]).append(dict(provider=r['provider'],title=r['title'],url=r['url'],checked=r['checked'],thumbnail=r['thumbnail'] or '',creator=r['creator'] or '',viewer_count=r['viewer_count']))
             categories={r[0] for r in c.execute('SELECT DISTINCT d.category FROM discovery_category d JOIN memberships m ON m.community_id=d.community_id WHERE m.account_id=?',(aid,))}
             out=[]
             for r in rows:
@@ -124,6 +139,20 @@ class GrowthCompletionPlatform(LivePlatform):
                             if not isinstance(slug,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',slug):online=False;slug=''
                             link=('https://kick.com/' if p=='kick' else 'https://www.twitch.tv/')+slug if online else ''
                             c.execute('INSERT INTO discovery_stream VALUES(?,?,?,?,?,?,?) ON CONFLICT(community_id,provider) DO UPDATE SET external_id=excluded.external_id,checked=excluded.checked,online=excluded.online,title=excluded.title,url=excluded.url',(r['community_id'],p,r['external_id'],t,int(online),str(title)[:200] if online else '',link))
+                            info=stream if p=='kick' else x
+                            thumb=info.get('thumbnail' if p=='kick' else 'thumbnail_url') or ''
+                            if not isinstance(thumb,str):thumb=''
+                            thumb=thumb.replace('{width}','640').replace('{height}','360')
+                            try:
+                                u=urlsplit(thumb)
+                                if u.scheme!='https' or u.hostname not in ('images.kick.com','static-cdn.jtvnw.net') or u.username or u.password or len(thumb)>2048:thumb=''
+                            except ValueError:thumb=''
+                            viewers=info.get('viewer_count')
+                            if type(viewers) is not int or viewers<0 or viewers>1000000000:viewers=None
+                            # Kick's viewer visibility is not guaranteed by the existing cache API.
+                            if p=='kick':viewers=None
+                            creator=x.get('user_name') or slug
+                            c.execute('INSERT INTO discovery_stream_meta VALUES(?,?,?,?,?,?) ON CONFLICT(community_id,provider) DO UPDATE SET checked=excluded.checked,thumbnail=excluded.thumbnail,creator=excluded.creator,viewer_count=excluded.viewer_count',(r['community_id'],p,t,thumb if online else '',str(creator)[:100] if online else '',viewers if online else None))
         finally:self.discovery_lock.release()
     def start_discovery_worker(self):
         def work():

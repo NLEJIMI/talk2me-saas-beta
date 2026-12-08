@@ -65,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
     def output(self,status,data,ctype='application/json; charset=utf-8',cookie=None):
         self.server.record(status)
         raw=json.dumps(data,ensure_ascii=False).encode() if ctype.startswith('application/json') else data
-        self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(raw)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(raw)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://images.kick.com https://static-cdn.jtvnw.net; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         if cookie is not None:self.send_header('Set-Cookie',self.cookie(cookie))
         self.end_headers();self.wfile.write(raw)
     def media_output(self,mime,raw):
@@ -209,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
                 name='trust.html' if path=='/trust' else path[1:];ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
             if not post and path=='/api/trust/contact' and isinstance(db,TrustPlatform):return self.output(200,db.trust_contact)
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.14.18-contest-links' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.15.0-member-navigation' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
@@ -291,6 +291,7 @@ class Handler(BaseHTTPRequestHandler):
             if post and path=='/api/password':
                 self.server.rate(('password',aid),8)
                 return self.output(200,db.change_password(aid,self.token(),data.get('current_password'),data.get('new_password')))
+            if not post and path=='/api/member-feed/competitions' and isinstance(db,MissionsPlatform):return self.output(200,db.member_feed_competitions(aid))
             if not post and path=='/api/public-contests' and isinstance(db,MissionsPlatform):return self.output(200,db.public_contests(aid))
             if not post and path=='/api/public-contests/upcoming' and isinstance(db,BetaPlatform):return self.output(200,db.upcoming_public_contests(aid))
             if isinstance(db,GrowthPlatform):
