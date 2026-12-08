@@ -150,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get('Origin')!=self.server.origin or self.headers.get('Content-Type','').split(';')[0]!='application/json':raise Problem(403,'Request origin or content type rejected')
                 try:n=int(self.headers.get('Content-Length','0'))
                 except ValueError:raise Problem(400,'Invalid request')
-                if not 0<n<=(1_450_000 if path.endswith(('/image/logo','/image/banner','/content')) else 131072 if path.endswith('/rewards') else 32768):raise Problem(400,'Invalid request size')
+                if not 0<n<=(2_950_000 if path.endswith(('/contests','/contests/manage')) else 1_450_000 if path.endswith(('/image/logo','/image/banner','/content')) else 131072 if path.endswith('/rewards') else 32768):raise Problem(400,'Invalid request size')
                 try:data=json.loads(self.rfile.read(n))
                 except Exception:raise Problem(400,'Invalid JSON')
                 if not isinstance(data,dict):raise Problem(400,'Invalid JSON object')
@@ -209,12 +209,19 @@ class Handler(BaseHTTPRequestHandler):
                 name='trust.html' if path=='/trust' else path[1:];ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
             if not post and path=='/api/trust/contact' and isinstance(db,TrustPlatform):return self.output(200,db.trust_contact)
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.14.16-contest-rewards' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.14.17-contest-banners-pwa' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
                 except Exception:return self.output(503,{'ok':False})
                 return self.output(200,{'ok':True})
+            if isinstance(db,MissionsPlatform) and not post and path.startswith('/api/competition-image/'):
+                parts=path.strip('/').split('/')
+                if len(parts)!=4:raise Problem(404,'Banner not found')
+                self.server.rate(('competition-image',self.client_address[0]),240)
+                try:viewer=db.account(self.token())['id']
+                except Problem:viewer=None
+                return self.output(200,db.contest_artwork_image(parts[2],parts[3],viewer),'image/jpeg')
             if isinstance(db,GrowthCompletionPlatform) and not post and path.startswith('/api/public-competition/'):
                 self.server.rate(('public-competition',self.client_address[0]),60);return self.output(200,db.public_contest_link(path.split('/')[-1]))
             if isinstance(db,CorePlatform):

@@ -1,5 +1,6 @@
 """Tenant-scoped missions and contests. No external provider calls."""
-import json, hashlib, hmac, secrets, uuid, re
+import json, hashlib, hmac, secrets, uuid, re, base64, io
+from PIL import Image, ImageOps
 from datetime import datetime, timezone, timedelta
 from platform_db import Problem, clean, now
 from activity import ActivityPlatform, utc_day
@@ -21,6 +22,11 @@ CREATE TABLE IF NOT EXISTS contest_defs (
  title TEXT NOT NULL, description TEXT NOT NULL, prize TEXT NOT NULL, visibility TEXT NOT NULL,
  start_day TEXT NOT NULL, end_day TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS contest_tenant ON contest_defs(community_id,archived,start_day,end_day);
+CREATE TABLE IF NOT EXISTS contest_artwork (
+ contest_id TEXT PRIMARY KEY REFERENCES contest_defs(id) ON DELETE CASCADE,
+ desktop BLOB, mobile BLOB, enabled INTEGER NOT NULL DEFAULT 1,
+ featured INTEGER NOT NULL DEFAULT 1, carousel INTEGER NOT NULL DEFAULT 0,
+ focal TEXT NOT NULL DEFAULT 'center');
 CREATE TABLE IF NOT EXISTS contest_prizes (
  contest_id TEXT NOT NULL REFERENCES contest_defs(id) ON DELETE CASCADE,
  rank INTEGER NOT NULL CHECK(rank BETWEEN 1 AND 100), reward TEXT NOT NULL, PRIMARY KEY(contest_id,rank));
@@ -247,20 +253,71 @@ class MissionsPlatform(ActivityPlatform):
         c.execute('DELETE FROM contest_prizes WHERE contest_id=?',(cid,))
         c.executemany('INSERT INTO contest_prizes VALUES(?,?,?)',[(cid,x['rank'],x['reward']) for x in items])
 
+    def _contest_artwork_input(self,data):
+        if 'artwork' not in data:return None
+        a=data['artwork']
+        if not isinstance(a,dict):raise Problem(400,'Invalid banner settings')
+        out={}
+        for k in ('enabled','featured','carousel'):
+            if k in a:
+                if type(a[k]) is not bool:raise Problem(400,'Invalid banner setting')
+                out[k]=int(a[k])
+        if 'focal' in a:
+            if a['focal'] not in ('left','center','right'):raise Problem(400,'Invalid banner position')
+            out['focal']=a['focal']
+        for k in ('desktop','mobile'):
+            if k not in a:continue
+            raw=a[k]
+            if raw is None:out[k]=None;continue
+            try:
+                if not isinstance(raw,str) or len(raw)>1_398_104:raise ValueError()
+                b=base64.b64decode(raw,validate=True)
+                if len(b)>1048576:raise ValueError()
+                with Image.open(io.BytesIO(b)) as im:
+                    if im.format not in ('JPEG','PNG','WEBP') or im.width*im.height>12_000_000:raise ValueError()
+                    im=ImageOps.exif_transpose(im).convert('RGB');im.thumbnail((1600,1000));buf=io.BytesIO();im.save(buf,format='JPEG',quality=86);out[k]=buf.getvalue()
+            except Exception:raise Problem(400,'Upload a valid PNG, JPEG or WebP under 1 MB / 12 MP') from None
+        return out
+    def _save_contest_artwork(self,c,cid,a):
+        if a is None:return
+        c.execute('INSERT OR IGNORE INTO contest_artwork(contest_id) VALUES(?)',(cid,))
+        for k,v in a.items():
+            if k not in ('desktop','mobile','enabled','featured','carousel','focal'):raise Problem(400,'Invalid artwork field')
+            c.execute('UPDATE contest_artwork SET '+k+'=? WHERE contest_id=?',(v,cid))
+    def contest_artwork_view(self,c,cid):
+        r=c.execute('SELECT desktop IS NOT NULL has_banner,mobile IS NOT NULL has_mobile_banner,enabled,featured,carousel,focal FROM contest_artwork WHERE contest_id=?',(cid,)).fetchone()
+        if not r:return dict(has_banner=False,has_mobile_banner=False,banner_enabled=True,featured=True,mobile_carousel=False,banner_focal='center')
+        return dict(has_banner=bool(r['has_banner']),has_mobile_banner=bool(r['has_mobile_banner']),banner_enabled=bool(r['enabled']),featured=bool(r['featured']),mobile_carousel=bool(r['carousel']),banner_focal=r['focal'])
+    def contest_artwork_image(self,cid,kind,aid=None):
+        if kind not in ('desktop','mobile') or not isinstance(cid,str) or not re.fullmatch(r'[0-9a-f]{32}',cid):raise Problem(404,'Banner not found')
+        with self.db() as c:
+            r=c.execute('SELECT d.community_id,d.visibility,d.archived,a.enabled,a.desktop,a.mobile FROM contest_defs d JOIN contest_artwork a ON a.contest_id=d.id WHERE d.id=?',(cid,)).fetchone()
+            if not r:raise Problem(404,'Banner not found')
+            public=r['visibility']=='public' and not r['archived'] and not c.execute('SELECT 1 FROM admin_community_holds WHERE community_id=?',(r['community_id'],)).fetchone()
+            if not public or not r['enabled']:
+                if not aid:raise Problem(404,'Banner not found')
+                try:role=self.require(c,aid,r['community_id'])
+                except Problem:raise Problem(404,'Banner not found') from None
+                if not r['enabled'] and role!='owner':raise Problem(404,'Banner not found')
+            image=r[kind] or (r['desktop'] if kind=='mobile' else None)
+            if not image:raise Problem(404,'Banner not found')
+            return image
+
     def contest_create(self,aid,tid,data):
         title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description'),1,1800,'rules');prize,prizes=self._contest_prize_input(data);vis=data.get('visibility');start,end=dates(data)
         if vis not in ('public','private'):raise Problem(400,'Invalid visibility')
-        cid=uuid.uuid4().hex
+        cid=uuid.uuid4().hex;artwork=self._contest_artwork_input(data)
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
             if c.execute('SELECT count(*) FROM contest_defs WHERE community_id=? AND archived=0',(tid,)).fetchone()[0]>=100:raise Problem(409,'Archive old contests first')
-            c.execute('INSERT INTO contest_defs VALUES(?,?,?,?,?,?,?,?,?,?)',(cid,tid,title,desc,prize,vis,start,end,0,now()));self._save_contest_prizes(c,cid,prizes);self.audit(c,tid,aid,'contest.create')
+            c.execute('INSERT INTO contest_defs VALUES(?,?,?,?,?,?,?,?,?,?)',(cid,tid,title,desc,prize,vis,start,end,0,now()));self._save_contest_prizes(c,cid,prizes);self._save_contest_artwork(c,cid,artwork);self.audit(c,tid,aid,'contest.create')
         return {'id':cid}
 
     def contest_view(self,c,r,aid,owner=False):
         v={k:r[k] for k in ('id','community_id','title','description','prize','visibility','start_day','end_day','archived')};v['active']=active(r,utc_day(now()));v['community']=c.execute('SELECT name FROM communities WHERE id=?',(r['community_id'],)).fetchone()[0]
         e=c.execute('SELECT submission FROM contest_entries WHERE contest_id=? AND account_id=?',(r['id'],aid)).fetchone();w=c.execute('SELECT w.delivered,w.rank,p.reward FROM contest_winners w LEFT JOIN contest_prizes p ON p.contest_id=w.contest_id AND p.rank=w.rank WHERE w.contest_id=? AND w.account_id=?',(r['id'],aid)).fetchone();v.update(entered=e is not None,submission=e['submission'] if e else '',won=w is not None,delivered=bool(w and w['delivered']))
         v['prizes']=self.contest_prizes(c,r['id']);v['winner_rank']=w['rank'] if w else None;v['winner_reward']=(w['reward'] or r['prize']) if w else None
+        v.update(self.contest_artwork_view(c,r['id']))
         if owner:v['entries']=c.execute('SELECT count(*) FROM contest_entries WHERE contest_id=?',(r['id'],)).fetchone()[0]
         return v
 
@@ -302,7 +359,10 @@ class MissionsPlatform(ActivityPlatform):
                 if vis not in ('public','private'):raise Problem(400,'Invalid visibility')
                 if end<utc_day(now()):raise Problem(400,'End date cannot be in the past')
                 c.execute('UPDATE contest_defs SET title=?,description=?,prize=?,visibility=?,start_day=?,end_day=? WHERE community_id=? AND id=?',(title,desc,prize,vis,start,end,tid,cid))
-                self._save_contest_prizes(c,cid,prizes)
+                self._save_contest_prizes(c,cid,prizes);self._save_contest_artwork(c,cid,self._contest_artwork_input(data))
+            elif action=='artwork':
+                if r['archived'] or r['end_day']<utc_day(now()):raise Problem(409,'Closed competitions cannot be edited')
+                self._save_contest_artwork(c,cid,self._contest_artwork_input(data))
             elif action=='archive':c.execute('UPDATE contest_defs SET archived=1 WHERE id=?',(cid,))
             elif action=='winner':
                 if utc_day(now())<=r['end_day'] and not r['archived']:raise Problem(409,'Close entries first (end date or archive)')

@@ -5,6 +5,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "description": "Connect with your communities, missions and competitions.",
+  "prefer_related_applications": false,
   "background_color": "#101b28",
   "theme_color": "#101b28",
   "icons": [
