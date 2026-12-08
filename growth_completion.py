@@ -58,7 +58,7 @@ class GrowthCompletionPlatform(LivePlatform):
         with self.db() as c:
             r=c.execute('''SELECT d.id,d.title,d.description,d.prize,d.start_day,d.end_day,t.id community_id,t.name community,COALESCE(g.public,0) joinable FROM contest_defs d JOIN communities t ON t.id=d.community_id LEFT JOIN growth_settings g ON g.community_id=t.id WHERE d.id=? AND d.visibility='public' AND d.archived=0 AND NOT EXISTS(SELECT 1 FROM admin_community_holds h WHERE h.community_id=d.community_id)''',(cid,)).fetchone()
             if not r:raise Problem(404,'Competition unavailable')
-            v=dict(r);v['joinable']=bool(v['joinable']);v['active']=v['start_day']<=utc_day(now())<=v['end_day'];return v
+            v=dict(r);v['prizes']=self.contest_prizes(c,cid);v['joinable']=bool(v['joinable']);v['active']=v['start_day']<=utc_day(now())<=v['end_day'];return v
     def claim_referrals(self,aid,tid):
         t=now()
         with self.db() as c:

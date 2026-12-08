@@ -102,7 +102,7 @@ class TrustPlatform(BillingPlatform):
           'xp_history':'SELECT community_id,provider,day,xp,messages,last_at FROM xp_daily WHERE account_id=?',
           'mission_claims':'SELECT mission_id,period,choice,xp,created FROM mission_claims WHERE account_id=?',
           'competition_entries':'SELECT contest_id,submission,created FROM contest_entries WHERE account_id=?',
-          'competition_rewards':'SELECT contest_id,delivered,created,delivered_at FROM contest_winners WHERE account_id=?',
+          'competition_rewards':'SELECT w.contest_id,w.rank,COALESCE(p.reward,d.prize) prize,w.delivered,w.created,w.delivered_at FROM contest_winners w JOIN contest_defs d ON d.id=w.contest_id LEFT JOIN contest_prizes p ON p.contest_id=w.contest_id AND p.rank=w.rank WHERE w.account_id=?',
           'ranking_rewards':'SELECT community_id,month,rank,xp,reward,delivered_at FROM core_ranks WHERE account_id=?',
           'profile_fields':'SELECT field_id,value FROM core_values WHERE account_id=?',
           'game_stats':'SELECT community_id,kind,played,wins FROM widget_game_stats WHERE account_id=?',

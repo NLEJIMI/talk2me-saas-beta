@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS contest_defs (
  title TEXT NOT NULL, description TEXT NOT NULL, prize TEXT NOT NULL, visibility TEXT NOT NULL,
  start_day TEXT NOT NULL, end_day TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS contest_tenant ON contest_defs(community_id,archived,start_day,end_day);
+CREATE TABLE IF NOT EXISTS contest_prizes (
+ contest_id TEXT NOT NULL REFERENCES contest_defs(id) ON DELETE CASCADE,
+ rank INTEGER NOT NULL CHECK(rank BETWEEN 1 AND 100), reward TEXT NOT NULL, PRIMARY KEY(contest_id,rank));
 CREATE TABLE IF NOT EXISTS contest_entries (
  contest_id TEXT NOT NULL REFERENCES contest_defs(id) ON DELETE CASCADE,
  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -62,7 +65,12 @@ def active(r,today):return not r['archived'] and r['start_day']<=today<=r['end_d
 class MissionsPlatform(ActivityPlatform):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
-        with self.db() as c:c.executescript(SCHEMA)
+        with self.db() as c:
+            c.executescript(SCHEMA)
+            c.execute('BEGIN IMMEDIATE')
+            if 'rank' not in {r['name'] for r in c.execute('PRAGMA table_info(contest_winners)')}:
+                c.execute('ALTER TABLE contest_winners ADD COLUMN rank INTEGER')
+            c.execute('CREATE UNIQUE INDEX IF NOT EXISTS contest_winner_rank ON contest_winners(contest_id,rank) WHERE rank IS NOT NULL')
 
     def analytics(self,aid,tid,m):
         from studio import month_value
@@ -218,19 +226,41 @@ class MissionsPlatform(ActivityPlatform):
                 counts={x['choice']:x['n'] for x in c.execute('SELECT choice,count(*) n FROM mission_claims WHERE mission_id=? GROUP BY choice',(mid,))};result['votes']=[counts.get(i,0) for i in range(len(opts))]
         return result
 
+    def _contest_prize_input(self,data):
+        if 'prizes' not in data:
+            return clean(data.get('prize'),1,300,'prize'),[]
+        items=data['prizes']
+        if not isinstance(items,list) or not 1<=len(items)<=100:raise Problem(400,'Enter 1–100 prizes')
+        out=[];seen=set()
+        for item in items:
+            if not isinstance(item,dict):raise Problem(400,'Invalid prize')
+            rank=item.get('rank')
+            if type(rank) is not int or not 1<=rank<=100 or rank in seen:raise Problem(400,'Use unique ranks 1–100')
+            seen.add(rank);out.append(dict(rank=rank,reward=clean(item.get('reward'),1,180,'reward')))
+        out.sort(key=lambda x:x['rank'])
+        return '\n'.join('#'+str(x['rank'])+' · '+x['reward'] for x in out),out
+
+    def contest_prizes(self,c,cid):
+        return [dict(r) for r in c.execute('SELECT rank,reward FROM contest_prizes WHERE contest_id=? ORDER BY rank',(cid,))]
+
+    def _save_contest_prizes(self,c,cid,items):
+        c.execute('DELETE FROM contest_prizes WHERE contest_id=?',(cid,))
+        c.executemany('INSERT INTO contest_prizes VALUES(?,?,?)',[(cid,x['rank'],x['reward']) for x in items])
+
     def contest_create(self,aid,tid,data):
-        title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description'),1,1800,'rules');prize=clean(data.get('prize'),1,300,'prize');vis=data.get('visibility');start,end=dates(data)
+        title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description'),1,1800,'rules');prize,prizes=self._contest_prize_input(data);vis=data.get('visibility');start,end=dates(data)
         if vis not in ('public','private'):raise Problem(400,'Invalid visibility')
         cid=uuid.uuid4().hex
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True)
             if c.execute('SELECT count(*) FROM contest_defs WHERE community_id=? AND archived=0',(tid,)).fetchone()[0]>=100:raise Problem(409,'Archive old contests first')
-            c.execute('INSERT INTO contest_defs VALUES(?,?,?,?,?,?,?,?,?,?)',(cid,tid,title,desc,prize,vis,start,end,0,now()));self.audit(c,tid,aid,'contest.create')
+            c.execute('INSERT INTO contest_defs VALUES(?,?,?,?,?,?,?,?,?,?)',(cid,tid,title,desc,prize,vis,start,end,0,now()));self._save_contest_prizes(c,cid,prizes);self.audit(c,tid,aid,'contest.create')
         return {'id':cid}
 
     def contest_view(self,c,r,aid,owner=False):
         v={k:r[k] for k in ('id','community_id','title','description','prize','visibility','start_day','end_day','archived')};v['active']=active(r,utc_day(now()));v['community']=c.execute('SELECT name FROM communities WHERE id=?',(r['community_id'],)).fetchone()[0]
-        e=c.execute('SELECT submission FROM contest_entries WHERE contest_id=? AND account_id=?',(r['id'],aid)).fetchone();w=c.execute('SELECT delivered FROM contest_winners WHERE contest_id=? AND account_id=?',(r['id'],aid)).fetchone();v.update(entered=e is not None,submission=e['submission'] if e else '',won=w is not None,delivered=bool(w and w['delivered']))
+        e=c.execute('SELECT submission FROM contest_entries WHERE contest_id=? AND account_id=?',(r['id'],aid)).fetchone();w=c.execute('SELECT w.delivered,w.rank,p.reward FROM contest_winners w LEFT JOIN contest_prizes p ON p.contest_id=w.contest_id AND p.rank=w.rank WHERE w.contest_id=? AND w.account_id=?',(r['id'],aid)).fetchone();v.update(entered=e is not None,submission=e['submission'] if e else '',won=w is not None,delivered=bool(w and w['delivered']))
+        v['prizes']=self.contest_prizes(c,r['id']);v['winner_rank']=w['rank'] if w else None;v['winner_reward']=(w['reward'] or r['prize']) if w else None
         if owner:v['entries']=c.execute('SELECT count(*) FROM contest_entries WHERE contest_id=?',(r['id'],)).fetchone()[0]
         return v
 
@@ -257,7 +287,7 @@ class MissionsPlatform(ActivityPlatform):
         with self.db() as c:
             self.require(c,aid,tid,True)
             if not c.execute('SELECT 1 FROM contest_defs WHERE community_id=? AND id=?',(tid,cid)).fetchone():raise Problem(404,'Contest not found')
-            return [dict(r) for r in c.execute('''SELECT a.id,a.name,e.submission,e.created,w.created won_at,COALESCE(w.delivered,0) delivered FROM contest_entries e JOIN accounts a ON a.id=e.account_id LEFT JOIN contest_winners w ON w.contest_id=e.contest_id AND w.account_id=e.account_id WHERE e.contest_id=? ORDER BY e.created,a.id LIMIT 1000''',(cid,))]
+            return [dict(r) for r in c.execute('''SELECT a.id,a.name,e.submission,e.created,w.created won_at,COALESCE(w.delivered,0) delivered,w.rank,p.reward FROM contest_entries e JOIN accounts a ON a.id=e.account_id LEFT JOIN contest_winners w ON w.contest_id=e.contest_id AND w.account_id=e.account_id LEFT JOIN contest_prizes p ON p.contest_id=w.contest_id AND p.rank=w.rank WHERE e.contest_id=? ORDER BY e.created,a.id LIMIT 1000''',(cid,))]
 
     def contest_manage(self,aid,tid,data):
         cid=data.get('id');action=data.get('action');target=data.get('account_id')
@@ -268,15 +298,22 @@ class MissionsPlatform(ActivityPlatform):
             if action=='edit':
                 if r['archived'] or r['end_day']<utc_day(now()):raise Problem(409,'Closed competitions cannot be edited')
                 if c.execute('SELECT 1 FROM contest_entries WHERE contest_id=? LIMIT 1',(cid,)).fetchone():raise Problem(409,'Competition already has entries. Rules, prizes and dates are locked.')
-                title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description'),1,1800,'rules');prize=clean(data.get('prize'),1,300,'prize');vis=data.get('visibility');start,end=dates(data)
+                title=clean(data.get('title'),1,100,'title');desc=clean(data.get('description'),1,1800,'rules');prize,prizes=self._contest_prize_input(data);vis=data.get('visibility');start,end=dates(data)
                 if vis not in ('public','private'):raise Problem(400,'Invalid visibility')
                 if end<utc_day(now()):raise Problem(400,'End date cannot be in the past')
                 c.execute('UPDATE contest_defs SET title=?,description=?,prize=?,visibility=?,start_day=?,end_day=? WHERE community_id=? AND id=?',(title,desc,prize,vis,start,end,tid,cid))
+                self._save_contest_prizes(c,cid,prizes)
             elif action=='archive':c.execute('UPDATE contest_defs SET archived=1 WHERE id=?',(cid,))
             elif action=='winner':
                 if utc_day(now())<=r['end_day'] and not r['archived']:raise Problem(409,'Close entries first (end date or archive)')
                 if not c.execute('SELECT 1 FROM contest_entries WHERE contest_id=? AND account_id=?',(cid,target)).fetchone():raise Problem(404,'Entry not found')
-                if not c.execute('INSERT OR IGNORE INTO contest_winners(contest_id,account_id,created) VALUES(?,?,?)',(cid,target,now())).rowcount:raise Problem(409,'Winner already recorded')
+                prizes=self.contest_prizes(c,cid);rank=data.get('rank')
+                if prizes:
+                    if type(rank) is not int or rank not in {p['rank'] for p in prizes}:raise Problem(400,'Choose an available prize rank')
+                    if c.execute('SELECT 1 FROM contest_winners WHERE contest_id=? AND rank=?',(cid,rank)).fetchone():raise Problem(409,'This rank is already awarded')
+                else:
+                    if rank is not None:raise Problem(400,'Legacy competition has no ranked prizes')
+                if not c.execute('INSERT OR IGNORE INTO contest_winners(contest_id,account_id,created,rank) VALUES(?,?,?,?)',(cid,target,now(),rank)).rowcount:raise Problem(409,'Winner already recorded')
             elif action=='deliver':
                 if not c.execute('UPDATE contest_winners SET delivered=1,delivered_at=? WHERE contest_id=? AND account_id=? AND delivered=0',(now(),cid,target)).rowcount:raise Problem(409,'No pending prize for this winner')
             else:raise Problem(400,'Invalid action')
@@ -286,4 +323,4 @@ class MissionsPlatform(ActivityPlatform):
     def prize_notices(self,aid,tid):
         with self.db() as c:
             self.require(c,aid,tid)
-            return [dict(r) for r in c.execute('''SELECT d.title,d.prize,w.delivered,w.created,w.delivered_at FROM contest_winners w JOIN contest_defs d ON d.id=w.contest_id WHERE d.community_id=? AND w.account_id=? ORDER BY w.created DESC LIMIT 50''',(tid,aid))]
+            return [dict(r) for r in c.execute('''SELECT d.title,COALESCE(p.reward,d.prize) prize,w.rank,w.delivered,w.created,w.delivered_at FROM contest_winners w JOIN contest_defs d ON d.id=w.contest_id LEFT JOIN contest_prizes p ON p.contest_id=w.contest_id AND p.rank=w.rank WHERE d.community_id=? AND w.account_id=? ORDER BY w.created DESC LIMIT 50''',(tid,aid))]
