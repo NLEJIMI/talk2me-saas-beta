@@ -235,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
                 name='trust.html' if path=='/trust' else path[1:];ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
             if not post and path=='/api/trust/contact' and isinstance(db,TrustPlatform):return self.output(200,db.trust_contact)
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.15.4-live-chat' if isinstance(db,ChatPlatform) else '2.15.3-watchtime-engine' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.15.5-member-visual-refresh' if isinstance(db,ChatPlatform) else '2.15.3-watchtime-engine' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
