@@ -1,12 +1,12 @@
-"""Tenant-scoped opt-in live engagement. No client-reported watchtime or XP."""
+"""Tenant-scoped opt-in live engagement. Twitch roster presence; optional, explicitly unverified Kick browser playback samples."""
 import json, secrets, threading, time, hmac, hashlib
 from urllib.parse import urlencode
 from platform_db import Problem, now, clean
 from activity import PLATFORMS, utc_day, fresh, timestamp
 from trust import TrustPlatform
 
-EXTRAS={'platform_battle':('Platform Battle',{'duration_minutes':30,'join_seconds':60,'reward':250,'minimum_xp':10}), 'watchtime':('Watchtime & Presence',{'interval_minutes':30,'reward':5,'daily_cap':100,'kick':1,'twitch':1})}
-LIMITS={'duration_minutes':(1,43200),'join_seconds':(15,300),'reward':(1,10000),'minimum_xp':(1,1000),'interval_minutes':(5,120),'daily_cap':(1,1000),'kick':(0,1),'twitch':(0,1)}
+EXTRAS={'platform_battle':('Platform Battle',{'duration_minutes':30,'join_seconds':60,'reward':250,'minimum_xp':10}), 'watchtime':('Watchtime & Presence',{'interval_minutes':30,'reward':5,'daily_cap':100,'kick':1,'twitch':1,'kick_extension':0})}
+LIMITS={'duration_minutes':(1,43200),'join_seconds':(15,300),'reward':(1,10000),'minimum_xp':(1,1000),'interval_minutes':(5,120),'daily_cap':(1,1000),'kick':(0,1),'twitch':(0,1),'kick_extension':(0,1)}
 ALERT_TYPES={'member':'New community member','battle':'Platform Battle winner','follow':'New follower','sub':'New subscriber','gift':'Gifted subscriptions','raid':'Incoming raid'}
 KICK_EVENTS={'channel.followed':'follow','channel.subscription.new':'sub','channel.subscription.gifts':'gift'}
 TWITCH_EVENTS={'channel.follow':('2','follow'),'channel.subscribe':('1','sub'),'channel.subscription.gift':('1','gift'),'channel.raid':('1','raid')}
@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS engagement_presence(community_id TEXT REFERENCES comm
 CREATE TABLE IF NOT EXISTS engagement_watch_consent(community_id TEXT REFERENCES communities(id) ON DELETE CASCADE, account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE, accepted INTEGER NOT NULL, PRIMARY KEY(community_id,account_id));
 CREATE TABLE IF NOT EXISTS engagement_watch_daily(community_id TEXT REFERENCES communities(id) ON DELETE CASCADE, account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE, provider TEXT, day TEXT, seconds INTEGER NOT NULL DEFAULT 0, xp INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(community_id,account_id,provider,day));
 CREATE TABLE IF NOT EXISTS engagement_watch_cursor(community_id TEXT REFERENCES communities(id) ON DELETE CASCADE, account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE, last_end INTEGER NOT NULL, remainder INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(community_id,account_id));
+CREATE TABLE IF NOT EXISTS engagement_kick_browser(community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, token_hash TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL, connection_updated INTEGER NOT NULL, external_id TEXT NOT NULL, identity_id TEXT NOT NULL, last_request INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(community_id,account_id));
 CREATE TABLE IF NOT EXISTS engagement_alertbox(community_id TEXT PRIMARY KEY REFERENCES communities(id) ON DELETE CASCADE, token TEXT UNIQUE NOT NULL, secret TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, types TEXT NOT NULL, duration INTEGER NOT NULL DEFAULT 5, sound INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS engagement_alert(id INTEGER PRIMARY KEY AUTOINCREMENT, community_id TEXT REFERENCES communities(id) ON DELETE CASCADE, event_key TEXT NOT NULL, kind TEXT NOT NULL, provider TEXT NOT NULL, name TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, plays INTEGER NOT NULL, duration INTEGER NOT NULL, UNIQUE(community_id,event_key));
 CREATE TABLE IF NOT EXISTS engagement_alert_media(community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, kind TEXT NOT NULL, slot TEXT NOT NULL, mime TEXT NOT NULL, revision TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(community_id,kind,slot));
@@ -35,7 +36,16 @@ END;
 class EngagementPlatform(TrustPlatform):
     def __init__(self,*a,**kw):
         super().__init__(*a,**kw);self.engagement_lock=threading.Lock()
-        with self.db() as c:c.executescript(SCHEMA)
+        with self.db() as c:
+            c.executescript(SCHEMA)
+            c.execute('BEGIN IMMEDIATE')
+            for row in c.execute("SELECT community_id,config FROM engagement_settings WHERE kind='watchtime'").fetchall():
+                cfg=json.loads(row['config'])
+                if 'kick_extension' not in cfg:
+                    cfg['kick_extension']=0
+                    c.execute("UPDATE engagement_settings SET config=? WHERE community_id=? AND kind='watchtime'",(json.dumps(cfg),row['community_id']))
+                    c.execute("DELETE FROM engagement_presence WHERE community_id=? AND provider='kick'",(row['community_id'],))
+
     def creator_oauth_scope(self,provider):
         return super().creator_oauth_scope(provider)+(' moderator:read:chatters moderator:read:followers channel:read:subscriptions' if provider=='twitch' else '')
     def _eng_setting(self,c,tid,k,create=False):
@@ -55,6 +65,7 @@ class EngagementPlatform(TrustPlatform):
     def _eng_change(self,aid,tid,k,data):
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid,True);r=self._eng_setting(c,tid,k,True);old=json.loads(r['config']);cfg=data.get('config',old);enabled=data.get('enabled',bool(r['enabled']))
+            if k=='watchtime' and isinstance(cfg,dict) and 'kick_extension' not in cfg:cfg=dict(cfg,kick_extension=old.get('kick_extension',0))
             if type(enabled) is not bool or not isinstance(cfg,dict) or set(cfg)!=set(old):raise Problem(400,'Invalid settings')
             for key,v in cfg.items():
                 lo,hi=LIMITS[key]
@@ -66,6 +77,7 @@ class EngagementPlatform(TrustPlatform):
                 if not enabled:c.execute("UPDATE engagement_battle SET phase='cancelled' WHERE community_id=? AND phase='open'",(tid,))
             if k=='watchtime' and (cfg!=old or enabled!=bool(r['enabled'])):
                 c.execute('DELETE FROM engagement_presence WHERE community_id=?',(tid,));c.execute('UPDATE engagement_watch_cursor SET remainder=0 WHERE community_id=?',(tid,))
+                if not enabled or not cfg.get('kick') or not cfg.get('kick_extension'):c.execute('DELETE FROM engagement_kick_browser WHERE community_id=?',(tid,))
             c.execute('UPDATE engagement_settings SET enabled=?,config=? WHERE community_id=? AND kind=?',(int(enabled),json.dumps(cfg),tid,k));self.audit(c,tid,aid,'engagement.settings.'+k)
     def _battle_row(self,c,tid):return c.execute('SELECT * FROM engagement_battle WHERE community_id=? ORDER BY id DESC LIMIT 1',(tid,)).fetchone()
     def _battle_tick(self,c,tid,t):
@@ -121,7 +133,7 @@ class EngagementPlatform(TrustPlatform):
         if grant and r['enabled'] and b and b['phase']=='open' and b['starts']<=at<=t<b['ends'] and at<b['ends'] and p in (b['team_a'],b['team_b']) and not c.execute('SELECT 1 FROM admin_community_holds WHERE community_id=?',(tid,)).fetchone():
             if c.execute('UPDATE engagement_entry SET score=score+? WHERE battle_id=? AND account_id=? AND team=?',(grant,b['id'],aid,p)).rowcount:
                 col='score_a' if p==b['team_a'] else 'score_b';c.execute(f'UPDATE engagement_battle SET {col}={col}+? WHERE id=?',(grant,b['id']))
-        if p=='kick' and abs(t-at)<=120:self._presence_sample(c,tid,aid,p,at)
+        # Chat messages never contribute to watchtime.
     def _presence_sample(self,c,tid,aid,p,t):
         r=self._eng_setting(c,tid,'watchtime');cfg=json.loads(r['config'])
         if not r['enabled'] or not cfg.get(p) or not c.execute('SELECT 1 FROM engagement_watch_consent WHERE community_id=? AND account_id=?',(tid,aid)).fetchone() or c.execute('SELECT 1 FROM admin_community_holds WHERE community_id=?',(tid,)).fetchone():return
@@ -130,7 +142,7 @@ class EngagementPlatform(TrustPlatform):
         old=c.execute('SELECT * FROM engagement_presence WHERE community_id=? AND account_id=? AND provider=?',(tid,aid,p)).fetchone()
         if old and t<=old['last_seen']:return
         c.execute('INSERT INTO engagement_presence VALUES(?,?,?,?,?) ON CONFLICT(community_id,account_id,provider) DO UPDATE SET last_seen=excluded.last_seen,connection_updated=excluded.connection_updated',(tid,aid,p,t,live['connection_updated']))
-        if not old or old['connection_updated']!=live['connection_updated'] or not 1<=t-old['last_seen']<=120:return
+        if not old or old['connection_updated']!=live['connection_updated'] or not 1<=t-old['last_seen']<=(60 if p=='kick' else 120):return
         cur=c.execute('SELECT * FROM engagement_watch_cursor WHERE community_id=? AND account_id=?',(tid,aid)).fetchone();start=max(old['last_seen'],cur['last_end'] if cur else 0);delta=max(0,t-start)
         if not delta:return
         # Midnight intervals are assigned to the later sample; daily cap is shared by platforms.
@@ -138,19 +150,79 @@ class EngagementPlatform(TrustPlatform):
         c.execute('INSERT INTO engagement_watch_cursor VALUES(?,?,?,?) ON CONFLICT(community_id,account_id) DO UPDATE SET last_end=excluded.last_end,remainder=excluded.remainder',(tid,aid,t,remainder))
         c.execute('INSERT INTO engagement_watch_daily VALUES(?,?,?,?,?,?) ON CONFLICT(community_id,account_id,provider,day) DO UPDATE SET seconds=seconds+excluded.seconds,xp=xp+excluded.xp',(tid,aid,p,day,delta,xp))
         if xp:self.add_xp(c,tid,aid,'watchtime',xp,t)
+    def unlink_identity(self,aid,tid,provider):
+        result=super().unlink_identity(aid,tid,provider)
+        if provider in ('kick','twitch'):
+            with self.db() as c:
+                c.execute('BEGIN IMMEDIATE');c.execute('DELETE FROM engagement_presence WHERE account_id=? AND provider=?',(aid,provider))
+                if provider=='kick':c.execute('DELETE FROM engagement_kick_browser WHERE account_id=?',(aid,))
+        return result
+    def disconnect(self,aid,tid,provider):
+        result=super().disconnect(aid,tid,provider)
+        if provider in ('kick','twitch'):
+            with self.db() as c:
+                c.execute('BEGIN IMMEDIATE');c.execute('DELETE FROM engagement_presence WHERE community_id=? AND provider=?',(tid,provider));c.execute('DELETE FROM engagement_live WHERE community_id=? AND provider=?',(tid,provider))
+                if provider=='kick':c.execute('DELETE FROM engagement_kick_browser WHERE community_id=?',(tid,))
+        return result
+    def _kick_browser_context(self,c,aid,tid):
+        self.require(c,aid,tid)
+        r=self._eng_setting(c,tid,'watchtime');cfg=json.loads(r['config'])
+        if not r['enabled'] or not cfg.get('kick') or not cfg.get('kick_extension'):raise Problem(409,'Creator has not enabled experimental Kick browser tracking')
+        if c.execute('SELECT 1 FROM admin_community_holds WHERE community_id=?',(tid,)).fetchone():raise Problem(403,'Community unavailable')
+        if not c.execute('SELECT 1 FROM engagement_watch_consent WHERE community_id=? AND account_id=?',(tid,aid)).fetchone():raise Problem(403,'Enable watchtime consent first')
+        link=c.execute("SELECT * FROM studio_connections WHERE community_id=? AND provider='kick'",(tid,)).fetchone()
+        identity=c.execute("SELECT external_id FROM xp_identity WHERE account_id=? AND provider='kick'",(aid,)).fetchone()
+        if not link or not identity:raise Problem(409,'Connect Kick in Creator and Member Connections first')
+        return link,identity['external_id']
+    def kick_browser_pair(self,aid,tid,revoke=False):
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE');self.require(c,aid,tid)
+            if revoke:
+                c.execute('DELETE FROM engagement_kick_browser WHERE community_id=? AND account_id=?',(tid,aid))
+                c.execute("DELETE FROM engagement_presence WHERE community_id=? AND account_id=? AND provider='kick'",(tid,aid))
+                return {'ok':True}
+            link,identity=self._kick_browser_context(c,aid,tid);token=secrets.token_urlsafe(32);expires=now()+7*86400
+            c.execute('INSERT OR REPLACE INTO engagement_kick_browser VALUES(?,?,?,?,?,?,?,0)',(tid,aid,hashlib.sha256(token.encode()).hexdigest(),expires,link['updated'],link['external_id'],identity))
+            c.execute("DELETE FROM engagement_presence WHERE community_id=? AND account_id=? AND provider='kick'",(tid,aid))
+            return {'token':token,'channel':link['label'],'expires':expires}
+    def kick_browser_sample(self,data):
+        token=data.get('token');slug=data.get('channel');playing=data.get('playing')
+        if not isinstance(token,str) or len(token)!=43 or not isinstance(slug,str) or not 1<=len(slug)<=80 or type(playing) is not bool:raise Problem(400,'Invalid playback sample')
+        t=now();key=hashlib.sha256(token.encode()).hexdigest()
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE');r=c.execute('SELECT * FROM engagement_kick_browser WHERE token_hash=? AND expires>?',(key,t)).fetchone()
+            if not r:raise Problem(401,'Pairing expired or revoked')
+            tid,aid=r['community_id'],r['account_id'];link,identity=self._kick_browser_context(c,aid,tid)
+            if (r['connection_updated'],r['external_id'],r['identity_id'])!=(link['updated'],link['external_id'],identity):raise Problem(403,'Connection changed; pair again')
+            if slug.lower()!=link['label'].lower():raise Problem(403,'Wrong Kick channel')
+            if not playing:
+                c.execute("DELETE FROM engagement_presence WHERE community_id=? AND account_id=? AND provider='kick'",(tid,aid));return {'ok':True,'tracking':False}
+            if t-r['last_request']<15:return {'ok':True,'tracking':False,'status':'Sample too soon'}
+            c.execute('UPDATE engagement_kick_browser SET last_request=? WHERE token_hash=?',(t,key))
+            live=c.execute("SELECT 1 FROM engagement_live WHERE community_id=? AND provider='kick' AND external_id=? AND connection_updated=? AND online=1 AND checked BETWEEN ? AND ?",(tid,link['external_id'],link['updated'],t-150,t)).fetchone()
+            if not live:
+                c.execute("DELETE FROM engagement_presence WHERE community_id=? AND account_id=? AND provider='kick'",(tid,aid));return {'ok':True,'tracking':False,'status':'Waiting for verified live channel'}
+            self._presence_sample(c,tid,aid,'kick',t)
+            return {'ok':True,'tracking':True,'status':'Browser-reported playback (unverified)'}
     def watch(self,aid,tid,data=None):
         with self.db() as c:
-            c.execute('BEGIN IMMEDIATE');owner=self.require(c,aid,tid)=='owner';r=self._eng_setting(c,tid,'watchtime');day=utc_day(now());cfg=json.loads(r['config']);
+            c.execute('BEGIN IMMEDIATE');owner=self.require(c,aid,tid)=='owner';r=self._eng_setting(c,tid,'watchtime');t=now();day=utc_day(t);cfg=json.loads(r['config'])
             if data is not None:
                 accept=data.get('consent')
                 if type(accept) is not bool:raise Problem(400,'Invalid presence consent')
                 if accept:
                     if not r['enabled']:raise Problem(409,'Enable Watchtime & Presence first')
-                    c.execute('INSERT OR IGNORE INTO engagement_watch_consent VALUES(?,?,?)',(tid,aid,now()))
+                    c.execute('INSERT OR IGNORE INTO engagement_watch_consent VALUES(?,?,?)',(tid,aid,t))
                 else:
-                    c.execute('DELETE FROM engagement_watch_consent WHERE community_id=? AND account_id=?',(tid,aid));c.execute('DELETE FROM engagement_presence WHERE community_id=? AND account_id=?',(tid,aid));c.execute('UPDATE engagement_watch_cursor SET remainder=0 WHERE community_id=? AND account_id=?',(tid,aid))
+                    c.execute('DELETE FROM engagement_watch_consent WHERE community_id=? AND account_id=?',(tid,aid));c.execute('DELETE FROM engagement_presence WHERE community_id=? AND account_id=?',(tid,aid));c.execute('DELETE FROM engagement_kick_browser WHERE community_id=? AND account_id=?',(tid,aid));c.execute('UPDATE engagement_watch_cursor SET remainder=0 WHERE community_id=? AND account_id=?',(tid,aid))
             consent=bool(c.execute('SELECT 1 FROM engagement_watch_consent WHERE community_id=? AND account_id=?',(tid,aid)).fetchone());where='' if owner else ' AND account_id=?';args=(tid,) if owner else (tid,aid)
-            stats=[dict(x) for x in c.execute('SELECT provider,SUM(seconds) seconds,SUM(xp) xp,SUM(CASE WHEN day=? THEN seconds ELSE 0 END) today_seconds,SUM(CASE WHEN day=? THEN xp ELSE 0 END) today_xp,SUM(CASE WHEN substr(day,1,7)=? THEN seconds ELSE 0 END) month_seconds FROM engagement_watch_daily WHERE community_id=?'+where+' GROUP BY provider',(day,day,day[:7],*args))];top=[dict(x) for x in c.execute('''SELECT a.name,SUM(d.seconds) seconds FROM engagement_watch_daily d JOIN accounts a ON a.id=d.account_id JOIN memberships m ON m.account_id=a.id AND m.community_id=d.community_id WHERE d.community_id=? AND substr(d.day,1,7)=? AND EXISTS(SELECT 1 FROM engagement_watch_consent z WHERE z.community_id=d.community_id AND z.account_id=d.account_id) AND NOT EXISTS(SELECT 1 FROM admin_account_blocks WHERE account_id=a.id) GROUP BY a.id ORDER BY seconds DESC,a.id LIMIT 10''',(tid,day[:7]))];sources=[dict(x) for x in c.execute('SELECT l.provider,l.checked,l.online,l.status FROM engagement_live l JOIN studio_connections s ON s.community_id=l.community_id AND s.provider=l.provider AND s.updated=l.connection_updated AND s.external_id=l.external_id WHERE l.community_id=?',(tid,))];return dict(enabled=bool(r['enabled']),consent=consent,config=cfg,stats=stats,top=top,sources=sources,server_time=now())
+            stats=[dict(x) for x in c.execute('SELECT provider,SUM(seconds) seconds,SUM(xp) xp,SUM(CASE WHEN day=? THEN seconds ELSE 0 END) today_seconds,SUM(CASE WHEN day=? THEN xp ELSE 0 END) today_xp,SUM(CASE WHEN substr(day,1,7)=? THEN seconds ELSE 0 END) month_seconds,SUM(CASE WHEN substr(day,1,7)=? THEN xp ELSE 0 END) month_xp FROM engagement_watch_daily WHERE community_id=?'+where+' GROUP BY provider',(day,day,day[:7],day[:7],*args))]
+            top=[dict(x) for x in c.execute("""SELECT a.name,SUM(d.seconds) seconds FROM engagement_watch_daily d JOIN accounts a ON a.id=d.account_id JOIN memberships m ON m.account_id=a.id AND m.community_id=d.community_id WHERE d.community_id=? AND substr(d.day,1,7)=? AND EXISTS(SELECT 1 FROM engagement_watch_consent z WHERE z.community_id=d.community_id AND z.account_id=d.account_id) AND NOT EXISTS(SELECT 1 FROM admin_account_blocks WHERE account_id=a.id) GROUP BY a.id ORDER BY seconds DESC,a.id LIMIT 10""",(tid,day[:7]))]
+            sources=[dict(x) for x in c.execute('SELECT l.provider,l.checked,l.online,l.status FROM engagement_live l JOIN studio_connections s ON s.community_id=l.community_id AND s.provider=l.provider AND s.updated=l.connection_updated AND s.external_id=l.external_id WHERE l.community_id=?',(tid,))]
+            linked={x[0] for x in c.execute('SELECT provider FROM xp_identity WHERE account_id=?',(aid,))};paired=c.execute('SELECT expires FROM engagement_kick_browser WHERE community_id=? AND account_id=? AND expires>?',(tid,aid,t)).fetchone()
+            active={x['provider']:x['last_seen'] for x in c.execute("""SELECT p.provider,p.last_seen FROM engagement_presence p JOIN engagement_live l ON l.community_id=p.community_id AND l.provider=p.provider AND l.connection_updated=p.connection_updated JOIN studio_connections s ON s.community_id=l.community_id AND s.provider=l.provider AND s.updated=l.connection_updated AND s.external_id=l.external_id JOIN xp_identity i ON i.account_id=p.account_id AND i.provider=p.provider WHERE p.community_id=? AND p.account_id=? AND l.online=1 AND l.checked>=? AND p.last_seen>=?""",(tid,aid,t-150,t-90)) if consent and r['enabled'] and cfg.get(x['provider']) and (x['provider']!='kick' or (paired and cfg.get('kick_extension') and x['last_seen']>=t-60))}
+            cursor=c.execute('SELECT last_end,remainder FROM engagement_watch_cursor WHERE community_id=? AND account_id=?',(tid,aid)).fetchone();remainder=cursor['remainder'] if cursor and utc_day(cursor['last_end'])==day else 0
+            return dict(enabled=bool(r['enabled']),consent=consent,config=cfg,stats=stats,top=top,sources=sources,server_time=t,linked=sorted(linked),active=active,kick_paired=bool(paired),reward_progress_seconds=remainder)
     def refresh_presence(self):
         # Poll private as well as public communities; no public discovery dependency.
         with self.db() as c:rows=[dict(x) for x in c.execute("SELECT s.community_id,s.provider,s.external_id,s.updated,e.config FROM studio_connections s JOIN engagement_settings e USING(community_id) WHERE e.kind='watchtime' AND e.enabled=1 AND s.provider IN ('kick','twitch') AND NOT EXISTS(SELECT 1 FROM admin_community_holds h WHERE h.community_id=s.community_id)")]
@@ -161,7 +233,7 @@ class EngagementPlatform(TrustPlatform):
             try:
                 token=self._discovery_token(p);kw={'bearer':token};kw.update({'client_id':self.config['TWITCH_CLIENT_ID']} if p=='twitch' else {});url=('https://api.kick.com/public/v1/channels?'+urlencode({'broadcaster_user_id':ext})) if p=='kick' else ('https://api.twitch.tv/helix/streams?'+urlencode({'user_id':ext}));items=self.json_api(url,**kw)['data'];x=next((x for x in items if str(x.get('broadcaster_user_id' if p=='kick' else 'user_id'))==str(ext)),{});online=(x.get('stream') or {}).get('is_live') is True if p=='kick' else x.get('type')=='live'
                 if online:
-                    if p=='kick':status='Live · chat activity intervals only'
+                    if p=='kick':status='Live · browser playback (unverified)' if json.loads(r['config']).get('kick_extension') else 'Live · browser tracking not enabled'
                     else:
                         status='Live · chat presence';cursor='';seen=set()
                         try:
@@ -173,19 +245,22 @@ class EngagementPlatform(TrustPlatform):
                                 if cursor in seen:raise ValueError('Repeated cursor')
                                 seen.add(cursor)
                             else:raise ValueError('Roster too large')
-                        except Exception:users.clear();status='Live · reconnect Twitch for chatters permission'
+                        except Problem as e:
+                            users.clear();status='Live · reconnect Twitch for chatters permission' if e.status in (401,403) or 'HTTP 401' in str(e) or 'HTTP 403' in str(e) else 'Live · Twitch roster unavailable'
+                        except Exception:users.clear();status='Live · Twitch roster unavailable'
             except Exception:online=False;status='Provider unavailable · no time credited'
             t=now()
             with self.db() as c:
                 c.execute('BEGIN IMMEDIATE')
                 if not c.execute('SELECT 1 FROM studio_connections WHERE community_id=? AND provider=? AND external_id=? AND updated=?',(tid,p,ext,r['updated'])).fetchone():continue
-                if not self._eng_setting(c,tid,'watchtime')['enabled']:continue
+                setting=self._eng_setting(c,tid,'watchtime')
+                if not setting['enabled'] or setting['config']!=r['config'] or c.execute('SELECT 1 FROM admin_community_holds WHERE community_id=?',(tid,)).fetchone():continue
                 c.execute('INSERT INTO engagement_live VALUES(?,?,?,?,?,?,?) ON CONFLICT(community_id,provider) DO UPDATE SET external_id=excluded.external_id,connection_updated=excluded.connection_updated,checked=excluded.checked,online=excluded.online,status=excluded.status',(tid,p,ext,r['updated'],t,int(online),status))
-                if not online or (p=='twitch' and status!='Live · chat presence'):c.execute('DELETE FROM engagement_presence WHERE community_id=? AND provider=?',(tid,p));continue
+                if not online or (p=='twitch' and status!='Live · chat presence') or (p=='kick' and not json.loads(r['config']).get('kick_extension')):c.execute('DELETE FROM engagement_presence WHERE community_id=? AND provider=?',(tid,p));continue
                 if p=='twitch':
                     linked={x['account_id']:x['external_id'] for x in c.execute("SELECT i.account_id,i.external_id FROM xp_identity i JOIN memberships m ON m.account_id=i.account_id WHERE m.community_id=? AND i.provider='twitch'",(tid,))}
                     for account,external in linked.items():
-                        if external in users:self._presence_sample(c,tid,account,p,t)
+                        if str(external) in users:self._presence_sample(c,tid,account,p,t)
                         else:c.execute('DELETE FROM engagement_presence WHERE community_id=? AND account_id=? AND provider=?',(tid,account,p))
     def start_engagement_worker(self):
         def worker():
@@ -194,14 +269,14 @@ class EngagementPlatform(TrustPlatform):
                     with self.db() as c:
                         c.execute('BEGIN IMMEDIATE');t=now()
                         for r in c.execute("SELECT DISTINCT community_id FROM engagement_battle WHERE phase='open' AND ends<=?",(t,)).fetchall():self._battle_tick(c,r[0],t)
-                        c.execute('DELETE FROM engagement_alert WHERE created<?',(t-7*86400,))
+                        c.execute('DELETE FROM engagement_alert WHERE created<?',(t-7*86400,));c.execute('DELETE FROM engagement_kick_browser WHERE expires<=?',(t,))
                 except Exception as e:print('Engagement settlement:',type(e).__name__,flush=True)
                 time.sleep(3)
         def poll():
             while True:
                 try:self.refresh_presence()
                 except Exception as e:print('Presence polling:',type(e).__name__,flush=True)
-                time.sleep(45)
+                time.sleep(30)
         threading.Thread(target=worker,daemon=True,name='engagement-settlement').start();threading.Thread(target=poll,daemon=True,name='engagement-presence').start()
     def _alertbox(self,c,tid,create=False):
         if create:c.execute('INSERT OR IGNORE INTO engagement_alertbox(community_id,token,secret,types) VALUES(?,?,?,?)',(tid,secrets.token_urlsafe(32),secrets.token_urlsafe(32),json.dumps(list(ALERT_TYPES))))

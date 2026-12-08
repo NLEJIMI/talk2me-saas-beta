@@ -103,6 +103,17 @@ class Handler(BaseHTTPRequestHandler):
     def handle_route(self,post):
         try:
             path=urlsplit(self.path).path; db=self.server.platform; data={}
+            # Extension endpoint uses its own revocable high-entropy token, never session cookies.
+            if post and path=='/api/watchtime/kick-browser' and isinstance(db,EngagementPlatform):
+                self.server.rate(('kick-browser',self.client_address[0]),120)
+                if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise Problem(400,'Invalid content type')
+                try:n=int(self.headers.get('Content-Length','0'))
+                except ValueError:raise Problem(400,'Invalid request')
+                if not 0<n<=2048:raise Problem(400,'Invalid sample size')
+                try:payload=json.loads(self.rfile.read(n))
+                except Exception:raise Problem(400,'Invalid JSON')
+                if not isinstance(payload,dict):raise Problem(400,'Invalid JSON')
+                return self.output(200,db.kick_browser_sample(payload))
             if post and path=='/hooks/stripe' and isinstance(db,BillingPlatform):
                 try:n=int(self.headers.get('Content-Length','0'))
                 except ValueError:raise Problem(400,'Invalid request')
@@ -209,7 +220,7 @@ class Handler(BaseHTTPRequestHandler):
                 name='trust.html' if path=='/trust' else path[1:];ct='text/html' if name.endswith('.html') else 'text/javascript' if name.endswith('.js') else 'text/css'
                 return self.output(200,(HERE/name).read_bytes(),ct+'; charset=utf-8')
             if not post and path=='/api/trust/contact' and isinstance(db,TrustPlatform):return self.output(200,db.trust_contact)
-            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.15.2-live-xp-hud' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
+            if not post and path=='/health':return self.output(200,{'ok':True,'build':'2.15.3-watchtime-engine' if isinstance(db,EngagementPlatform) else '2.14.1-banner-xp' if isinstance(db,TrustPlatform) else '2.13.7-rounded-type' if isinstance(db,BillingPlatform) else '2.12.0-super-admin' if isinstance(db,BetaPlatform) else '2.10.0-growth'})
             if not post and path=='/ready':
                 try:
                     with db.db() as c:c.execute('SELECT 1 FROM communities LIMIT 1').fetchone()
@@ -311,6 +322,8 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(db,EngagementPlatform):
                     if action=='battle':return self.output(200,db.battle(aid,tid,data if post else None))
                     if action=='watchtime':return self.output(200,db.watch(aid,tid,data if post else None))
+                    if action=='watchtime/kick-pair' and post:
+                        self.server.rate(('kick-pair',aid),6);return self.output(200,db.kick_browser_pair(aid,tid,data.get('revoke') is True))
                     if action=='alertbox':return self.output(200,db.alertbox(aid,tid,data if post else None))
                     if action=='alertbox/connect' and post:
                         self.server.rate(('alert-connect',aid),4);return self.output(200,db.alert_connect(aid,tid,data.get('provider'),self.server.origin))
@@ -410,6 +423,6 @@ def main():
     path=root/'talk2me-beta.sqlite3';snapshot=pre_upgrade_backup(path)
     if snapshot:print('Pre-upgrade database snapshot saved',flush=True)
     db=EngagementPlatform(path);db.start_engagement_worker();db.start_billing_worker();db.start_backup_worker();db.start_discovery_worker();db.start_archiver();db.start_widget_worker();db.start_live_worker();db.start_discord();port=int(os.getenv('PORT','8000'))
-    print(f'TALK2ME 2.15.2 listening on port {port}',flush=True)
+    print(f'TALK2ME 2.15.3 listening on port {port}',flush=True)
     app=App(('127.0.0.1' if local else '0.0.0.0',port),db,origin,code,not local);app.start_monitor();app.serve_forever()
 if __name__=='__main__':main()
