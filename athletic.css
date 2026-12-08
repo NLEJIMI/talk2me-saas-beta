@@ -1057,20 +1057,46 @@ body.member-mode .home-v2156 #member-xp-hud .hud-platform-copy b{font-size:10px!
 body.member-mode .home-v2156 #member-xp-hud .hud-platform-copy small{font-size:8px!important;color:#b9cddd!important;line-height:1.2}
 body.member-mode .home-v2156 #member-xp-hud .hud-month{margin-top:5px!important}
 }
-/* Artwork-first card shells, inspired by the approved rounded profile reference. */
-body.member-global #hub-view #hub-list,body.member-global #hub-view .hub-grid,body.member-global #discover-view .hub-grid{gap:15px!important;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),260px))!important}
-body.member-global .feed-community,body.member-global .feed-contest{display:grid!important;grid-template-columns:minmax(0,1fr) 34px;grid-template-rows:112px auto;align-content:start;align-items:center;gap:10px!important;padding:8px 8px 13px!important;border-radius:21px!important;border:1px solid #41576b!important;background:linear-gradient(155deg,#1d3043,#132231)!important;box-shadow:inset 0 1px 0 #ffffff17,0 6px 16px #050c153b!important;min-height:0!important;max-width:none!important}
-body.member-global .feed-community::after,body.member-global .feed-contest::after{content:none!important}
-body.member-global .feed-community-art,body.member-global .feed-contest .contest-card-cover{position:relative!important;grid-column:1/-1;grid-row:1;inset:auto!important;z-index:0!important;width:100%!important;height:112px!important;border-radius:14px!important;opacity:1!important;object-fit:cover;overflow:hidden;background:#1a2e42;pointer-events:none}
-body.member-global .feed-contest .contest-card-cover img{width:100%;height:100%;object-fit:cover}
-body.member-global .feed-community:not(:has(.feed-community-art))::before,body.member-global .feed-contest:not(:has(.contest-card-cover))::before{content:'';grid-column:1/-1;grid-row:1;align-self:stretch;border-radius:14px;background:linear-gradient(145deg,#2c4a67,#122234 72%);border:1px solid #526b8033}
-body.member-global .feed-community-copy,body.member-global .feed-contest-copy{grid-column:1;grid-row:2;display:grid!important;min-width:0;max-width:100%;padding:0 4px;gap:5px;align-self:center;align-content:center}
-body.member-global .feed-community-copy{grid-template-columns:37px minmax(0,1fr);align-items:center;gap:8px}
-body.member-global .feed-avatar{width:37px!important;height:37px!important;border-radius:11px!important;box-shadow:0 2px 6px #0005}
-body.member-global .feed-community-info strong,body.member-global .feed-contest-copy strong{font:700 16px/1.2 system-ui,sans-serif!important;letter-spacing:-.02em;color:#eff5fb;white-space:normal;overflow-wrap:anywhere;display:block}
-body.member-global .feed-community-info small,body.member-global .feed-contest-copy small{font:500 11px/1.3 system-ui,sans-serif!important;color:#b6cadd;white-space:normal;overflow-wrap:anywhere}
-body.member-global .feed-time{font:650 12px/1.3 system-ui,sans-serif;color:#95caff}
-body.member-global .feed-community>.tile-arrow-wrap,body.member-global .feed-contest>.tile-arrow-wrap{grid-column:2;grid-row:2;justify-self:end;width:34px!important;height:34px!important;flex-basis:34px!important;border-radius:11px!important;background:linear-gradient(145deg,#29435b,#142637)!important;border:1px solid #4b647b!important}
-body.member-global .feed-live-flag{top:14px;right:14px}
-@media(max-width:760px){body.member-global #hub-view #hub-list,body.member-global #hub-view .hub-grid,body.member-global #discover-view .hub-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}body.member-global .feed-community,body.member-global .feed-contest{grid-template-rows:85px auto;grid-template-columns:minmax(0,1fr) 27px;gap:8px!important;border-radius:17px!important;padding:6px 6px 10px!important}body.member-global .feed-community-art,body.member-global .feed-contest .contest-card-cover{height:85px!important;border-radius:11px!important}body.member-global .feed-community-copy{grid-template-columns:minmax(0,1fr);gap:4px}body.member-global .feed-community-info strong,body.member-global .feed-contest-copy strong{font-size:13px!important}body.member-global .feed-community>.tile-arrow-wrap,body.member-global .feed-contest>.tile-arrow-wrap{width:27px!important;height:27px!important}body.member-global .feed-avatar{width:29px!important;height:29px!important}}
-@media(max-width:350px){body.member-global #hub-view #hub-list,body.member-global #hub-view .hub-grid,body.member-global #discover-view .hub-grid{grid-template-columns:minmax(0,1fr)!important}body.member-global .feed-community-copy{grid-template-columns:37px minmax(0,1fr)}}
+/* V2.15.9 — actual portrait cards; scoped to the Member hub and Discover only. */
+body.member-global #hub-view #hub-list,body.member-global #hub-view .hub-grid:has(>.feed-profile-card),body.member-global #discover-view .hub-grid:has(>.feed-profile-card){
+ display:grid!important;grid-template-columns:repeat(auto-fill,minmax(min(100%,264px),294px))!important;gap:22px!important;align-items:stretch!important;justify-content:start!important;max-width:none!important;
+}
+/* The raised outer frame and recessed inner face are separate surfaces, like the reference. */
+body.member-global .feed-profile-card.feed-community,body.member-global .feed-profile-card.feed-contest{
+ position:relative!important;display:block!important;isolation:isolate;box-sizing:border-box;width:100%!important;max-width:none!important;min-width:0!important;min-height:0!important;height:100%;padding:7px!important;margin:0!important;
+ background:linear-gradient(145deg,#748494 0%,#46596c 17%,#283b4c 52%,#566b7f 100%)!important;border:1px solid #8797a55c!important;border-radius:33px!important;
+ box-shadow:inset 0 1px 2px #dce5ef66,inset 0 -2px 3px #070d1580,0 12px 25px #050b154d!important;
+ text-align:left!important;color:#f5f8fc!important;overflow:hidden!important;transform:none!important;filter:none!important;transition:box-shadow .16s ease,border-color .16s ease;
+}
+body.member-global .feed-profile-card.feed-community:before,body.member-global .feed-profile-card.feed-community:after,body.member-global .feed-profile-card.feed-contest:before,body.member-global .feed-profile-card.feed-contest:after{content:none!important;display:none!important}
+body.member-global .feed-profile-card .feed-profile-inner{
+ display:flex!important;flex-direction:column;align-items:stretch;box-sizing:border-box;width:100%;height:100%;min-width:0;gap:0;padding:5px!important;border-radius:26px;border:1px solid #0b121b;background:linear-gradient(155deg,#1d2732,#151d28 65%,#131c27);box-shadow:inset 0 1px 2px #ffffff16,0 1px 2px #0008;
+}
+body.member-global .feed-profile-card .feed-profile-media{
+ display:block!important;position:relative;isolation:isolate;overflow:hidden;width:100%;min-width:0;aspect-ratio:1.26 / 1;flex:none;border-radius:21px;background:linear-gradient(145deg,#30485e,#121e2c);box-shadow:0 1px 1px #ffffff12;
+}
+body.member-global .feed-profile-card .feed-profile-placeholder{position:absolute;inset:0;display:grid;place-items:center;color:#abc1d5;font:700 48px/1 system-ui,sans-serif;z-index:0}
+body.member-global .feed-profile-card .feed-profile-placeholder svg{width:48px;height:48px}
+body.member-global .feed-profile-card .feed-community-art,body.member-global .feed-profile-card .contest-card-cover{position:absolute!important;inset:0!important;display:block!important;z-index:1!important;opacity:1!important;filter:none!important;width:100%!important;height:100%!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;object-fit:cover!important;object-position:center;pointer-events:none;overflow:hidden}
+body.member-global .feed-profile-card .contest-card-cover img{display:block;width:100%!important;height:100%!important;max-height:none!important;object-fit:cover!important;opacity:1!important;filter:none!important;border-radius:0!important}
+body.member-global .feed-profile-card .contest-card-cover:after{content:none!important;display:none!important}
+body.member-global .feed-profile-card .feed-live-flag{position:absolute;top:10px;right:10px;z-index:2}
+body.member-global .feed-profile-card .feed-profile-body{flex:1 0 auto;min-width:0;min-height:124px;display:flex!important;flex-direction:column;align-items:stretch;gap:9px;padding:13px 10px 12px!important;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif!important}
+body.member-global .feed-profile-card .feed-community-copy,body.member-global .feed-profile-card .feed-community-info,body.member-global .feed-profile-card .feed-contest-copy{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:4px!important;align-self:stretch!important;width:auto!important;max-width:100%!important;min-width:0!important;padding:0!important;margin:0!important;text-align:left!important}
+body.member-global .feed-profile-card .feed-community-info strong,body.member-global .feed-profile-card .feed-contest-copy strong{font:650 17px/1.23 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif!important;text-transform:none!important;letter-spacing:-.025em!important;display:-webkit-box;white-space:normal!important;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#f3f5f7!important}
+body.member-global .feed-profile-card .feed-community-info small,body.member-global .feed-profile-card .feed-contest-copy small{font:400 12px/1.35 system-ui,sans-serif!important;color:#b8c2cd!important;white-space:normal!important;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.member-global .feed-profile-card .feed-profile-description{font:400 12px/1.4 system-ui,sans-serif!important;color:#d0d6df;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:normal}
+body.member-global .feed-profile-card .feed-profile-meta{display:flex!important;flex-wrap:wrap;gap:5px;margin-top:auto;min-width:0}
+body.member-global .feed-profile-card .feed-profile-chip{display:block;max-width:100%;box-sizing:border-box;border:1px solid #ffffff25;border-radius:999px;background:linear-gradient(180deg,#394552,#293440);box-shadow:inset 0 1px 0 #ffffff17,0 2px 3px #080f1859;padding:4px 8px;color:#e3e9ee;font:500 11px/1.2 system-ui,sans-serif!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.member-global .feed-profile-card .feed-profile-action{display:flex!important;align-items:center;justify-content:center;gap:8px;min-height:40px;width:auto;box-sizing:border-box;margin:0 6px 6px;padding:7px 10px!important;border:1px solid #ffffff30;border-radius:999px;background:linear-gradient(180deg,#3b4754,#303a45);box-shadow:inset 0 1px 1px #ffffff18,0 2px 3px #080f1840;color:#f0f3f7;font:500 13px/1.2 system-ui,sans-serif!important;white-space:normal;text-align:center}
+body.member-global .feed-profile-card .feed-profile-action .tile-arrow-wrap{display:grid;place-items:center;flex:none;width:20px!important;height:20px!important;padding:0!important;margin:0!important;background:none!important;border:0!important;box-shadow:none!important;border-radius:0!important;transform:none!important}
+body.member-global .feed-profile-card .feed-profile-action svg{width:18px;height:18px;color:#e9f1fb}
+body.member-global .feed-profile-card:hover{border-color:#a1b1c2!important;box-shadow:inset 0 1px 2px #dce5ef80,0 14px 28px #050b155e!important}
+body.member-global .feed-profile-card:hover .feed-profile-action{background:linear-gradient(180deg,#48596a,#364555)}
+body.member-global .feed-profile-card:focus-visible{outline:2px solid #84c7ff!important;outline-offset:3px}
+@media(max-width:760px){
+ body.member-global #hub-view #hub-list,body.member-global #hub-view .hub-grid:has(>.feed-profile-card),body.member-global #discover-view .hub-grid:has(>.feed-profile-card){grid-template-columns:repeat(auto-fill,minmax(min(100%,264px),294px))!important;gap:18px!important;justify-content:start!important}
+}
+@media(max-width:350px){body.member-global .feed-profile-card.feed-community,body.member-global .feed-profile-card.feed-contest{border-radius:29px!important;padding:6px!important}body.member-global .feed-profile-card .feed-profile-inner{border-radius:23px}body.member-global .feed-profile-card .feed-profile-media{border-radius:18px}}
+@media(prefers-reduced-motion:reduce){body.member-global .feed-profile-card{transition:none!important}}
+body.member-global .feed-profile-media:has(>.feed-community-art) .feed-profile-placeholder,body.member-global .feed-profile-media:has(>.contest-card-cover) .feed-profile-placeholder{visibility:hidden}
