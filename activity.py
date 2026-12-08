@@ -470,6 +470,10 @@ class ActivityPlatform(StudioPlatform):
         elif kind=='notification':
             e=body.get('event') or {};text=(e.get('message') or {}).get('text','')
             if e.get('broadcaster_user_id')==ext and e.get('chatter_user_id') and e.get('message_id') and isinstance(text,str) and text.strip() and not e.get('source_broadcaster_user_id'):
+                if hasattr(self,'capture_stream_chat'):
+                    try:
+                        if self.capture_stream_chat('twitch',ext,e['chatter_user_id'],e['message_id'],timestamp(ts),text,r['subscription'],e.get('chatter_user_name') or e.get('chatter_user_login'),[b.get('set_id','') for b in e.get('badges',[]) if isinstance(b,dict)],e.get('color','')):return None
+                    except Exception as exc:print('Chat capture:',type(exc).__name__,flush=True)
                 if text.startswith('!') and hasattr(self,'widget_chat'):self.widget_chat('twitch',ext,e['chatter_user_id'],e['message_id'],timestamp(ts),text,r['subscription'])
                 elif not text.startswith(('!','/')):self.award('twitch',ext,e['chatter_user_id'],e['message_id'],timestamp(ts),tid,r['subscription'],r['secret'])
         return None
@@ -489,6 +493,11 @@ class ActivityPlatform(StudioPlatform):
         sender=body.get('sender') or {};ch=body.get('broadcaster') or {};text=body.get('content','')
         if sender.get('user_id') and ch.get('user_id') and body.get('message_id') and not sender.get('is_anonymous') and isinstance(text,str) and text.strip():
             at=timestamp(body.get('created_at')) or timestamp(ts)
+            if hasattr(self,'capture_stream_chat'):
+                try:
+                    identity=sender.get('identity') or {}
+                    if self.capture_stream_chat('kick',ch['user_id'],sender['user_id'],str(body['message_id']),at,text,sub,sender.get('username') or sender.get('name'),[b.get('type','') for b in identity.get('badges',[]) if isinstance(b,dict)],identity.get('username_color',''),bool(sender.get('is_bot'))):return
+                except Exception as exc:print('Chat capture:',type(exc).__name__,flush=True)
             if not sender.get('is_bot') and hasattr(self,'live_chat'):self.live_chat(ch['user_id'],sender['user_id'],str(body['message_id']),at,text,sub,sender.get('username') or sender.get('name') or '')
             if text.startswith('!') and not sender.get('is_bot') and hasattr(self,'widget_chat'):self.widget_chat('kick',ch['user_id'],sender['user_id'],str(body['message_id']),at,text,sub)
             elif not sender.get('is_bot') and not text.startswith(('!','/')):self.award('kick',ch['user_id'],sender['user_id'],str(body['message_id']),at,subscription=sub)
